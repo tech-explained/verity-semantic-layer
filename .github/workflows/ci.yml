@@ -1,5 +1,10 @@
 name: ci
 on: [push, pull_request]
+# A new push supersedes in-flight runs on the same ref — cancelled runs send no
+# failure mail, so rapid successive pushes can't spam the inbox.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   test:
     runs-on: ubuntu-latest
