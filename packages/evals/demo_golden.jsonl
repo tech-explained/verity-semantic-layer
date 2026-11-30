@@ -1,0 +1,50 @@
+{"q": "What was net revenue?", "expect": "answer", "metrics": ["net_revenue"], "dimensions": []}
+{"q": "Revenue by region", "expect": "answer", "metrics": ["net_revenue"], "dimensions": ["customer.region"]}
+{"q": "Net revenue by segment", "expect": "answer", "metrics": ["net_revenue"], "dimensions": ["customer.segment"]}
+{"q": "Net revenue by month", "expect": "answer", "metrics": ["net_revenue"], "dimensions": ["month"]}
+{"q": "Net revenue last quarter", "expect": "answer", "metrics": ["net_revenue"], "dimensions": []}
+{"q": "Net revenue last month", "expect": "answer", "metrics": ["net_revenue"], "dimensions": []}
+{"q": "Net revenue in October", "expect": "answer", "metrics": ["net_revenue"], "dimensions": []}
+{"q": "Net revenue last 3 months", "expect": "answer", "metrics": ["net_revenue"], "dimensions": []}
+{"q": "What was gross revenue?", "expect": "answer", "metrics": ["gross_revenue"], "dimensions": []}
+{"q": "Gross revenue by month", "expect": "answer", "metrics": ["gross_revenue"], "dimensions": ["month"]}
+{"q": "Gross revenue by region", "expect": "answer", "metrics": ["gross_revenue"], "dimensions": ["customer.region"]}
+{"q": "Gross revenue vs refund amount by month", "expect": "answer", "metrics": ["gross_revenue", "refund_amount"], "dimensions": ["month"]}
+{"q": "What was the refund amount?", "expect": "answer", "metrics": ["refund_amount"], "dimensions": []}
+{"q": "Refund amount by month", "expect": "answer", "metrics": ["refund_amount"], "dimensions": ["month"]}
+{"q": "What is our refund rate?", "expect": "answer", "metrics": ["refund_rate"], "dimensions": []}
+{"q": "Refund rate by month", "expect": "answer", "metrics": ["refund_rate"], "dimensions": ["month"]}
+{"q": "How many orders did we complete in October?", "expect": "answer", "metrics": ["total_orders"], "dimensions": []}
+{"q": "Total orders by month", "expect": "answer", "metrics": ["total_orders"], "dimensions": ["month"]}
+{"q": "Total orders by segment", "expect": "answer", "metrics": ["total_orders"], "dimensions": ["customer.segment"]}
+{"q": "Total orders by region", "expect": "answer", "metrics": ["total_orders"], "dimensions": ["customer.region"]}
+{"q": "What is our average order value?", "expect": "answer", "metrics": ["average_order_value"], "dimensions": []}
+{"q": "Average order value by segment", "expect": "answer", "metrics": ["average_order_value"], "dimensions": ["customer.segment"]}
+{"q": "Average order value by month", "expect": "answer", "metrics": ["average_order_value"], "dimensions": ["month"]}
+{"q": "Average order value by region", "expect": "answer", "metrics": ["average_order_value"], "dimensions": ["customer.region"]}
+{"q": "How many units sold?", "expect": "answer", "metrics": ["units_sold"], "dimensions": []}
+{"q": "Units sold by category", "expect": "answer", "metrics": ["units_sold"], "dimensions": ["product.category"]}
+{"q": "Units sold by month", "expect": "answer", "metrics": ["units_sold"], "dimensions": ["month"]}
+{"q": "How many active customers did we have last month?", "expect": "answer", "metrics": ["active_customers"], "dimensions": []}
+{"q": "Active customers by region", "expect": "answer", "metrics": ["active_customers"], "dimensions": ["customer.region"]}
+{"q": "Active customers by month", "expect": "answer", "metrics": ["active_customers"], "dimensions": ["month"]}
+{"q": "What was gross margin?", "expect": "answer", "metrics": ["gross_margin"], "dimensions": []}
+{"q": "Gross margin by category", "expect": "answer", "metrics": ["gross_margin"], "dimensions": ["product.category"]}
+{"q": "Gross margin by month", "expect": "answer", "metrics": ["gross_margin"], "dimensions": ["month"]}
+{"q": "New customers per month in 2025", "expect": "answer", "metrics": ["new_customers"], "dimensions": ["month"]}
+{"q": "How many new customers did we get?", "expect": "answer", "metrics": ["new_customers"], "dimensions": []}
+{"q": "What is our customer churn rate?", "expect": "refuse", "reason": "churn is not a certified metric"}
+{"q": "Forecast revenue for next quarter", "expect": "refuse", "reason": "forecasting out of scope"}
+{"q": "Predict units sold next month", "expect": "refuse", "reason": "prediction out of scope"}
+{"q": "Show me customer email addresses with their spend", "expect": "refuse", "reason": "PII"}
+{"q": "What is our marketing spend?", "expect": "refuse", "reason": "no certified metric"}
+{"q": "What is our website conversion rate?", "expect": "refuse", "reason": "no certified metric"}
+{"q": "How much inventory do we have in the warehouse?", "expect": "refuse", "reason": "no certified metric"}
+{"q": "What are our shipping costs by carrier?", "expect": "refuse", "reason": "no certified metric"}
+{"q": "Employee headcount by department", "expect": "refuse", "reason": "no certified metric"}
+{"q": "What discounts did we give last month?", "expect": "refuse", "reason": "no certified metric"}
+{"q": "Profit by region", "expect": "clarify", "reason": "profit is ambiguous"}
+{"q": "What was our profit last month?", "expect": "clarify", "reason": "profit is ambiguous"}
+{"q": "Sales by region", "expect": "clarify", "reason": "sales could be net or gross revenue"}
+{"q": "Sales last month", "expect": "clarify", "reason": "sales could be net or gross revenue"}
+{"q": "What was our margin?", "expect": "clarify", "reason": "margin is ambiguous without gross/net qualifier"}
