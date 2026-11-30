@@ -1,0 +1,15 @@
+name: customer
+label: Customer
+description: A person or business that placed at least one order.
+table: customers
+primary_key: customers.id
+status: certified
+version: 1
+owner: data-lead@example.com
+dimensions:
+  - name: segment
+    column: customers.segment
+  - name: region
+    column: customers.region
+  - name: created_at
+    column: customers.created_at
