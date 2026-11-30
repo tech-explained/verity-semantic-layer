@@ -1,0 +1,104 @@
+{
+  "counts": {
+    "entities": 5,
+    "joins": 4,
+    "metrics": 8
+  },
+  "avg_confidence": 0.865,
+  "review_queue_lowest_confidence_first": [
+    {
+      "kind": "metric",
+      "name": "distinct_orders_customers",
+      "confidence": 0.7
+    },
+    {
+      "kind": "metric",
+      "name": "count_customers",
+      "confidence": 0.8
+    },
+    {
+      "kind": "metric",
+      "name": "count_order_items",
+      "confidence": 0.8
+    },
+    {
+      "kind": "metric",
+      "name": "count_orders",
+      "confidence": 0.8
+    },
+    {
+      "kind": "metric",
+      "name": "count_payments",
+      "confidence": 0.8
+    },
+    {
+      "kind": "metric",
+      "name": "count_products",
+      "confidence": 0.8
+    },
+    {
+      "kind": "metric",
+      "name": "sum_order_items_quantity",
+      "confidence": 0.85
+    },
+    {
+      "kind": "metric",
+      "name": "sum_payments_amount",
+      "confidence": 0.85
+    },
+    {
+      "kind": "entity",
+      "name": "customer",
+      "confidence": 0.9
+    },
+    {
+      "kind": "entity",
+      "name": "order_item",
+      "confidence": 0.9
+    },
+    {
+      "kind": "entity",
+      "name": "order",
+      "confidence": 0.9
+    },
+    {
+      "kind": "entity",
+      "name": "payment",
+      "confidence": 0.9
+    },
+    {
+      "kind": "entity",
+      "name": "product",
+      "confidence": 0.9
+    },
+    {
+      "kind": "join",
+      "name": "order_item_order",
+      "confidence": 0.95
+    },
+    {
+      "kind": "join",
+      "name": "order_item_product",
+      "confidence": 0.95
+    },
+    {
+      "kind": "join",
+      "name": "order_customer",
+      "confidence": 0.95
+    },
+    {
+      "kind": "join",
+      "name": "payment_order",
+      "confidence": 0.95
+    }
+  ],
+  "log": [
+    "entities: 5 drafted",
+    "joins: 4 drafted (4 FK-backed)",
+    "metrics: skipped sum for rate column order_items.unit_price (per-row rate, not additive)",
+    "metrics: skipped sum for rate column products.unit_cost (per-row rate, not additive)",
+    "metrics: 8 drafted",
+    "enrich: LLM relabeled 1 metrics (openai:gpt-4o-mini)"
+  ],
+  "producer": "openai:gpt-4o-mini prompt v1"
+}
