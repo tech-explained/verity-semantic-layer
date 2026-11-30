@@ -1,0 +1,21 @@
+name: new_customers
+label: New Customers
+description: Customers whose first-ever completed order falls in the period.
+synonyms: [first-time buyers]
+measure:
+  agg: count_distinct
+  expr: customers.id (first completed order in period)
+  filters:
+    - orders.status = 'completed'
+time_dimension: orders.ordered_at
+grains: [day, week, month, quarter]
+dimensions_allowed: [customer.region, customer.segment, product.category]
+owner: data-lead@example.com
+status: certified
+version: 1
+confidence: 0.74
+evidence:
+  - type: schema
+    ref: "demo warehouse schema.sql"
+  - type: document
+    ref: "mvp-spec-architecture.md §7.1 example pattern"
