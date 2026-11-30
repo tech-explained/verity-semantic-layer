@@ -1,0 +1,13 @@
+name: order
+label: Order
+description: A customer order, regardless of payment outcome.
+table: orders
+primary_key: orders.id
+status: certified
+version: 1
+owner: data-lead@example.com
+dimensions:
+  - name: status
+    column: orders.status
+  - name: ordered_at
+    column: orders.ordered_at
