@@ -1,0 +1,21 @@
+name: gross_margin
+label: Gross Margin
+description: "Net revenue minus product cost on completed, paid order items. Approximation - cost at current products.unit_cost."
+synonyms: [margin]
+measure:
+  agg: derived
+  expr: net_revenue - sum(order_items.quantity * products.unit_cost)
+  filters:
+    - orders.status = 'completed'
+time_dimension: payments.paid_at
+grains: [day, week, month, quarter]
+dimensions_allowed: [customer.region, customer.segment, product.category]
+owner: data-lead@example.com
+status: certified
+version: 1
+confidence: 0.71
+evidence:
+  - type: schema
+    ref: "demo warehouse schema.sql"
+  - type: document
+    ref: "mvp-spec-architecture.md §7.1 example pattern"
