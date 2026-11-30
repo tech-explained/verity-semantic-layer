@@ -1,0 +1,23 @@
+name: count_customers
+label: Customer Count
+description: 'Draft: count of rows in customers. Certifier must add business filters
+  (e.g. status) before this means anything.'
+synonyms: []
+measure:
+  agg: count
+  expr: customers.id
+  filters: []
+time_dimension: customers.created_at
+grains:
+- day
+- week
+- month
+- quarter
+dimensions_allowed: []
+status: draft
+version: 0
+confidence: 0.8
+evidence:
+- type: schema
+  ref: row count pattern on customers (60 rows)
+produced_by: openai:gpt-4o-mini prompt v1
