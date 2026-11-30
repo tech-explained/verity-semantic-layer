@@ -1,0 +1,13 @@
+name: order_item
+label: Order Item
+description: Drafted from table order_items (1020 rows). Needs SME description.
+table: order_items
+primary_key: order_items.id
+status: draft
+version: 0
+confidence: 0.9
+dimensions: []
+evidence:
+- type: schema
+  ref: table order_items, pk=id
+produced_by: openai:gpt-4o-mini prompt v1
