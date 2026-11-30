@@ -1,0 +1,21 @@
+name: gross_revenue
+label: Gross Revenue
+description: All succeeded payments before refunds, by payment date.
+synonyms: [gross sales]
+measure:
+  agg: sum
+  expr: payments.amount
+  filters:
+    - payments.status = 'succeeded'
+time_dimension: payments.paid_at
+grains: [day, week, month, quarter]
+dimensions_allowed: [customer.region, customer.segment, product.category]
+owner: data-lead@example.com
+status: certified
+version: 1
+confidence: 0.9
+evidence:
+  - type: schema
+    ref: "demo warehouse schema.sql"
+  - type: document
+    ref: "mvp-spec-architecture.md §7.1 example pattern"
