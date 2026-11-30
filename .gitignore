@@ -13,3 +13,5 @@ semantic-demo/pack/history/
 semantic-demo/pack/review_log.jsonl
 packages/evals/last_run.json
 **/__pycache__/
+workspaces/*
+!workspaces/.gitkeep
