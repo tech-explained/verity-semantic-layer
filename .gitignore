@@ -1,0 +1,15 @@
+.env
+__pycache__/
+*.duckdb
+node_modules/
+.next/
+packages/query/cube_schema/*.js
+!packages/query/cube_schema/.gitkeep
+semantic-demo/demo.db
+semantic-demo/audit_log.jsonl
+semantic-demo/flags.jsonl
+semantic-demo/schema_graph*.json
+semantic-demo/pack/history/
+semantic-demo/pack/review_log.jsonl
+packages/evals/last_run.json
+**/__pycache__/
