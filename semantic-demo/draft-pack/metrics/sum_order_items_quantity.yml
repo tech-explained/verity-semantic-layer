@@ -1,0 +1,23 @@
+name: sum_order_items_quantity
+label: Total Quantity (Order Item)
+description: 'Draft: sum of order_items.quantity. Certifier must add status/filter
+  rules and a business name.'
+synonyms: []
+measure:
+  agg: sum
+  expr: order_items.quantity
+  filters: []
+time_dimension: null
+grains:
+- day
+- week
+- month
+- quarter
+dimensions_allowed: []
+status: draft
+version: 0
+confidence: 0.85
+evidence:
+- type: schema
+  ref: additive numeric column order_items.quantity, distinct=4
+produced_by: openai:gpt-4o-mini prompt v1
