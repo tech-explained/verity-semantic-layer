@@ -22,4 +22,13 @@ def retrieve(question, pack=None):
         claimed.append((start, end))
         hits.append({"metric": name, "phrase": phrase, "score": 1.0})
     hits.sort(key=lambda h: q.find(h["phrase"]))
-    return hits
+    if hits: return hits
+    # Generic fallback (Sprint 7): match any certified metric in THIS pack by its
+    # normalized name, label, or synonyms — this is what makes workspace packs
+    # (count_orders, sum_payments_amount, ...) askable without demo phrase rules.
+    for name, m in pack["metrics"].items():
+        candidates = [name.replace("_", " "), (m.get("label") or "").lower()] + [s.lower() for s in (m.get("synonyms") or [])]
+        for cand in candidates:
+            if cand and cand in q:
+                return [{"metric": name, "phrase": cand, "score": 0.9}]
+    return []
