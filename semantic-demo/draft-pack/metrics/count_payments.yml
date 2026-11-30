@@ -1,0 +1,23 @@
+name: count_payments
+label: Payment Count
+description: 'Draft: count of rows in payments. Certifier must add business filters
+  (e.g. status) before this means anything.'
+synonyms: []
+measure:
+  agg: count
+  expr: payments.id
+  filters: []
+time_dimension: payments.paid_at
+grains:
+- day
+- week
+- month
+- quarter
+dimensions_allowed: []
+status: draft
+version: 0
+confidence: 0.8
+evidence:
+- type: schema
+  ref: row count pattern on payments (467 rows)
+produced_by: openai:gpt-4o-mini prompt v1
