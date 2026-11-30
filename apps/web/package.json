@@ -1,0 +1,5 @@
+{
+  "name": "verity-web", "private": true, "scripts": {"dev": "next dev", "build": "next build"},
+  "dependencies": {"next": "^14.2.0", "react": "^18.3.0", "react-dom": "^18.3.0", "recharts": "^2.12.0"},
+  "devDependencies": {"typescript": "^5.4.0", "tailwindcss": "^3.4.0"}
+}
