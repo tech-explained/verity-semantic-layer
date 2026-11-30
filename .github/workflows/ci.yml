@@ -1,0 +1,33 @@
+name: ci
+on: [push, pull_request]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: Install deps
+        run: pip install pyyaml -r apps/api/requirements.txt httpx
+      - name: Generate demo seed
+        run: python3 semantic-demo/generate_seed.py
+      - name: Validate semantic pack
+        run: python3 packages/semantic/validate.py semantic-demo/pack
+      - name: Build demo DB
+        run: python3 packages/query/build_demo_db.py
+      - name: Golden-set eval (release gate)
+        run: python3 -m packages.evals.run_eval
+      - name: Ask-path tests
+        run: python3 -m packages.query.test_ask
+      - name: Crawl/profiling tests
+        run: python3 -m packages.pipelines.test_crawl
+      - name: Draft pipeline tests
+        run: python3 -m packages.pipelines.test_draft
+      - name: Certification flow tests
+        run: python3 -m packages.semantic.test_certify
+      - name: BigQuery connector tests
+        run: python3 -m packages.connectors.test_bigquery
+      - name: Pilot end-to-end
+        run: python3 -m packages.evals.pilot_e2e
+      - name: API smoke test
+        run: python3 -m packages.query.test_api
