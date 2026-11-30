@@ -1,0 +1,23 @@
+name: count_products
+label: Product Count
+description: 'Draft: count of rows in products. Certifier must add business filters
+  (e.g. status) before this means anything.'
+synonyms: []
+measure:
+  agg: count
+  expr: products.id
+  filters: []
+time_dimension: null
+grains:
+- day
+- week
+- month
+- quarter
+dimensions_allowed: []
+status: draft
+version: 0
+confidence: 0.8
+evidence:
+- type: schema
+  ref: row count pattern on products (20 rows)
+produced_by: openai:gpt-4o-mini prompt v1
