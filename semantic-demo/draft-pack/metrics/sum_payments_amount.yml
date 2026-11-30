@@ -1,0 +1,25 @@
+name: sum_payments_amount
+label: Total Payments
+description: Sum of all payment amounts.
+synonyms:
+- payments total
+measure:
+  agg: sum
+  expr: payments.amount
+  filters: []
+time_dimension: payments.paid_at
+grains:
+- day
+- week
+- month
+- quarter
+dimensions_allowed: []
+status: draft
+version: 0
+confidence: 0.85
+evidence:
+- type: schema
+  ref: additive numeric column payments.amount, distinct=467
+- type: llm_enrichment
+  ref: openai:gpt-4o-mini prompt v1
+produced_by: openai:gpt-4o-mini prompt v1
