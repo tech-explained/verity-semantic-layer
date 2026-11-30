@@ -1,0 +1,17 @@
+name: payment
+label: Payment
+description: A payment attempt against an order.
+table: payments
+primary_key: payments.id
+status: certified
+version: 1
+owner: data-lead@example.com
+dimensions:
+  - name: status
+    column: payments.status
+  - name: refunded
+    column: payments.refunded
+  - name: paid_at
+    column: payments.paid_at
+  - name: amount
+    column: payments.amount
