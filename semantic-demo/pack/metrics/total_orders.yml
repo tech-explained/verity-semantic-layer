@@ -1,0 +1,21 @@
+name: total_orders
+label: Total Orders
+description: Count of completed orders, by order date.
+synonyms: [orders, order count]
+measure:
+  agg: count
+  expr: orders.id
+  filters:
+    - orders.status = 'completed'
+time_dimension: orders.ordered_at
+grains: [day, week, month, quarter]
+dimensions_allowed: [customer.region, customer.segment, product.category]
+owner: data-lead@example.com
+status: certified
+version: 1
+confidence: 0.95
+evidence:
+  - type: schema
+    ref: "demo warehouse schema.sql"
+  - type: document
+    ref: "mvp-spec-architecture.md §7.1 example pattern"
