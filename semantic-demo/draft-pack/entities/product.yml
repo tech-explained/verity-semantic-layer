@@ -1,0 +1,17 @@
+name: product
+label: Product
+description: Drafted from table products (20 rows). Needs SME description.
+table: products
+primary_key: products.id
+status: draft
+version: 0
+confidence: 0.9
+dimensions:
+- name: name
+  column: products.name
+- name: category
+  column: products.category
+evidence:
+- type: schema
+  ref: table products, pk=id
+produced_by: openai:gpt-4o-mini prompt v1
