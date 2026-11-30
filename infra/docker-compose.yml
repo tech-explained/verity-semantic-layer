@@ -1,0 +1,27 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: demo
+      POSTGRES_PASSWORD: demo
+      POSTGRES_DB: demo_warehouse
+    ports: ["5432:5432"]
+    volumes: ["pgdata:/var/lib/postgresql/data"]
+  redis:
+    image: redis:7-alpine
+    ports: ["6379:6379"]
+  cube:
+    image: cubejs/cube:latest
+    environment:
+      CUBEJS_DEV_MODE: "true"
+      CUBEJS_DB_TYPE: postgres
+      CUBEJS_DB_HOST: postgres
+      CUBEJS_DB_NAME: demo_warehouse
+      CUBEJS_DB_USER: demo
+      CUBEJS_DB_PASS: demo
+      CUBEJS_API_SECRET: dev-secret-change-me
+    ports: ["4000:4000"]
+    volumes: ["../packages/query/cube_schema:/cube/conf/model"]
+    depends_on: [postgres]
+volumes:
+  pgdata:
