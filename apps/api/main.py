@@ -136,3 +136,69 @@ def crawl_demo():
             "columns": sum(len(t["columns"]) for t in graph["tables"]),
             "foreign_keys": sum(1 for t in graph["tables"] for c in t["columns"] if c["foreign_key"]),
             "graph_file": str(out)}
+
+
+# ---- Sprint 7: connections & workspaces ----
+class ConnectionIn(BaseModel):
+    name: str
+    type: str                      # postgres | sqlite
+    dsn: str | None = None         # postgres
+    path: str | None = None        # sqlite
+    include_samples: bool = False
+
+@app.post("/v1/connections")
+def create_connection(body: ConnectionIn):
+    from packages.connectors.workspaces import create_workspace
+    spec = {"type": body.type, "dsn": body.dsn, "path": body.path}
+    spec = {k: v for k, v in spec.items() if v is not None}
+    try:
+        ws = create_workspace(body.name, spec, body.include_samples)
+    except Exception as e:
+        raise HTTPException(400, f"connection failed: {type(e).__name__}: {e}")
+    safe = {**ws, "connection": {**ws["connection"], "dsn": "***" if ws["connection"].get("dsn") else None}}
+    return safe
+
+@app.get("/v1/workspaces")
+def get_workspaces():
+    from packages.connectors.workspaces import list_workspaces
+    out = []
+    for ws in list_workspaces():
+        c = dict(ws["connection"]); c["dsn"] = "***" if c.get("dsn") else None
+        out.append({**ws, "connection": c})
+    return out
+
+def _ws(wid):
+    from packages.connectors.workspaces import get_workspace, WS_ROOT
+    try: meta = get_workspace(wid)
+    except KeyError: raise HTTPException(404, f"workspace {wid} not found")
+    return meta, WS_ROOT / wid
+
+@app.get("/v1/workspaces/{wid}/review-queue")
+def ws_review_queue(wid: str):
+    meta, ws = _ws(wid)
+    return {"workspace": wid, "queue": review_queue(ws / "draft-pack", ws / "pack")}
+
+@app.post("/v1/workspaces/{wid}/review-queue/{kind}/{name}/certify")
+def ws_certify(wid: str, kind: str, name: str, body: CertifyRequest):
+    meta, ws = _ws(wid)
+    try: return certify(ws / "draft-pack", ws / "pack", kind, name, body.certifier)
+    except ValueError as e: raise HTTPException(422, str(e))
+
+@app.post("/v1/workspaces/{wid}/review-queue/{kind}/{name}/reject")
+def ws_reject(wid: str, kind: str, name: str, body: RejectRequest):
+    meta, ws = _ws(wid)
+    return reject(ws / "draft-pack", ws / "pack", kind, name, body.reviewer, body.reason)
+
+@app.get("/v1/workspaces/{wid}/metrics")
+def ws_metrics(wid: str):
+    meta, ws = _ws(wid)
+    pack = load_pack(ws / "pack")
+    return {"workspace": wid, "certified_metrics": sorted(pack["metrics"].keys()),
+            "entities": sorted(pack["entities"].keys()), "joins": len(pack["joins"])}
+
+@app.post("/v1/workspaces/{wid}/ask")
+def ws_ask(wid: str, body: AskRequest):
+    meta, ws = _ws(wid)
+    pack = load_pack(ws / "pack")
+    result = governed_ask(body.question, pack=pack, conn_spec=meta["connection"])
+    return result
