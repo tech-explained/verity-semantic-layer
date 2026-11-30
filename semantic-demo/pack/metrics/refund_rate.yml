@@ -1,0 +1,21 @@
+name: refund_rate
+label: Refund Rate
+description: Refund amount divided by gross revenue, as a fraction.
+synonyms: [refund %]
+measure:
+  agg: derived
+  expr: refund_amount / gross_revenue
+  filters:
+    []
+time_dimension: payments.paid_at
+grains: [day, week, month, quarter]
+dimensions_allowed: [customer.region, customer.segment, product.category]
+owner: data-lead@example.com
+status: certified
+version: 1
+confidence: 0.84
+evidence:
+  - type: schema
+    ref: "demo warehouse schema.sql"
+  - type: document
+    ref: "mvp-spec-architecture.md §7.1 example pattern"
