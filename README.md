@@ -5,7 +5,7 @@ then answers natural-language questions *only* from certified definitions — wi
 definitions (name + version), and lineage shown on every answer. If a metric isn't
 certified, Verity refuses. It never guesses.
 
-Built as an original product (Sprints 0–6 complete): it implements the governed
+Built as an original product (Sprints 0–7 complete): it implements the governed
 semantic-layer pattern — auto-drafted ontologies/metrics with human-in-the-loop
 certification — with its own architecture, codebase, and evaluation harness.
 Full spec: `docs/mvp-spec-architecture.md`.
@@ -40,6 +40,6 @@ uvicorn apps.api.main:app --port 8000     # then cd apps/web && npm install && n
 `apps/` API (FastAPI) + web (Next.js) · `packages/semantic` pack model, validator, certification · `packages/query` governed Ask path · `packages/pipelines` crawl/profile/draft · `packages/connectors` BigQuery · `packages/evals` golden set + pilot e2e · `semantic-demo/` demo warehouse + certified pack + draft pack · `docs/` spec, pilot runbook, known gaps.
 
 ## Status & honesty
-Sprints 0–6 are complete and locally verified end-to-end. Known gaps (no SSO, single-tenant,
+Sprints 0–7 are complete and locally verified end-to-end. Sprint 7 adds generic connections: `POST /v1/connections` points Verity at your own Postgres (or SQLite) warehouse — it tests the connection, crawls the schema, drafts a semantic layer into a per-workspace pack, and after certification answers questions against your data via a generic YAML-driven compiler (Postgres dialect included). Known gaps (no SSO, single-tenant,
 compiler coverage for brand-new metric shapes, BigQuery verified with a fake client) are
 listed in `docs/known-gaps.md` — read them before a pilot.
