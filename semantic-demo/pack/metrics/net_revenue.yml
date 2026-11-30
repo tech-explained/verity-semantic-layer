@@ -1,0 +1,22 @@
+name: net_revenue
+label: Net Revenue
+description: Recognized revenue net of refunds, by payment date.
+synonyms: [revenue, sales, topline]
+measure:
+  agg: sum
+  expr: payments.amount
+  filters:
+    - payments.status = 'succeeded'
+    - payments.refunded = false
+time_dimension: payments.paid_at
+grains: [day, week, month, quarter]
+dimensions_allowed: [customer.region, customer.segment, product.category]
+owner: data-lead@example.com
+status: certified
+version: 1
+confidence: 0.93
+evidence:
+  - type: schema
+    ref: "demo warehouse schema.sql"
+  - type: document
+    ref: "mvp-spec-architecture.md §7.1 example pattern"
