@@ -7,14 +7,13 @@
 4. Start API: `uvicorn apps.api.main:app --port 8000`. Start web: `cd apps/web && npm install && npm run dev` (port 3000).
 
 ## Day 1: connect, crawl, draft (data lead, ~1 hour)
-1. Load the warehouse (demo: the bundled SQLite/Postgres demo; pilot: Postgres DSN or BigQuery project).
-2. `POST /v1/crawl/demo` (or the pipelines CLI for Postgres/BigQuery) -> schema graph.
-3. `POST /v1/drafts/run` -> draft pack + review queue.
+1. Connect your warehouse in one call (Sprint 7): `POST /v1/connections` with `{"name": "prod", "type": "postgres", "dsn": "postgresql://readonly@host:5432/db"}` (or `"type": "sqlite", "path": "..."`). It tests the connection (and reports whether the role can write — use a read-only role), crawls the schema, and drafts a semantic layer into `workspaces/<id>/`. You get back draft counts and the review-queue size. Needs `pip install "psycopg[binary]"` for Postgres.
+2. Nothing is queryable yet — the workspace's certified pack starts empty by design.
 
 ## Days 1-2: certification session (data lead + SME, target < 2 hours for ~17 drafts)
-1. Open the Review UI (`/review`): lowest confidence first.
-2. For each draft: fix label/filters via PATCH, then Certify or Reject (with reason). Certification is versioned; re-certifying archives the previous version.
-3. Spot-check with the golden questions for your workspace.
+1. Review queue for your workspace: `GET /v1/workspaces/{id}/review-queue` — lowest confidence first. (The `/review` UI covers the demo pack; workspace queues are API-driven for now.)
+2. Certify entities first (metric validation needs known tables), then metrics: `POST /v1/workspaces/{id}/review-queue/{kind}/{name}/certify`. Fix labels/filters in the draft YAML before certifying where needed — a draft like `sum_payments_amount` counts *all* payments until a certifier adds the status filter and a business name. Certification is versioned; re-certifying archives the previous version.
+3. Ask: `POST /v1/workspaces/{id}/ask` — certified single-table metrics compile generically from their YAML (Postgres dialect when the connection is Postgres); out-of-scope questions refuse.
 
 ## Go-live checks
 - [ ] `python3 -m packages.evals.run_eval` green on the demo pack
