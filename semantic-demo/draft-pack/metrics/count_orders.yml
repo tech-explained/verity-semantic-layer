@@ -1,0 +1,23 @@
+name: count_orders
+label: Order Count
+description: 'Draft: count of rows in orders. Certifier must add business filters
+  (e.g. status) before this means anything.'
+synonyms: []
+measure:
+  agg: count
+  expr: orders.id
+  filters: []
+time_dimension: orders.ordered_at
+grains:
+- day
+- week
+- month
+- quarter
+dimensions_allowed: []
+status: draft
+version: 0
+confidence: 0.8
+evidence:
+- type: schema
+  ref: row count pattern on orders (511 rows)
+produced_by: openai:gpt-4o-mini prompt v1
