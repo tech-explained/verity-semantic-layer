@@ -1,0 +1,13 @@
+name: product
+label: Product
+description: An item sold in the store.
+table: products
+primary_key: products.id
+status: certified
+version: 1
+owner: data-lead@example.com
+dimensions:
+  - name: category
+    column: products.category
+  - name: name
+    column: products.name
