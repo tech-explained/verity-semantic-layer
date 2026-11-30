@@ -1,0 +1,49 @@
+joins:
+- name: order_item_order
+  from: order_item
+  to: order
+  'on': order_items.order_id = orders.id
+  relationship: many_to_one
+  fanout_risk: none
+  status: draft
+  confidence: 0.95
+  evidence:
+  - type: schema
+    ref: FK order_items.order_id (declared constraint)
+  produced_by: openai:gpt-4o-mini prompt v1
+- name: order_item_product
+  from: order_item
+  to: product
+  'on': order_items.product_id = products.id
+  relationship: many_to_one
+  fanout_risk: none
+  status: draft
+  confidence: 0.95
+  evidence:
+  - type: schema
+    ref: FK order_items.product_id (declared constraint)
+  produced_by: openai:gpt-4o-mini prompt v1
+- name: order_customer
+  from: order
+  to: customer
+  'on': orders.customer_id = customers.id
+  relationship: many_to_one
+  fanout_risk: none
+  status: draft
+  confidence: 0.95
+  evidence:
+  - type: schema
+    ref: FK orders.customer_id (declared constraint)
+  produced_by: openai:gpt-4o-mini prompt v1
+- name: payment_order
+  from: payment
+  to: order
+  'on': payments.order_id = orders.id
+  relationship: many_to_one
+  fanout_risk: none
+  status: draft
+  confidence: 0.95
+  evidence:
+  - type: schema
+    ref: FK payments.order_id (declared constraint)
+  produced_by: openai:gpt-4o-mini prompt v1
