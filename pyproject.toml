@@ -1,0 +1,11 @@
+[project]
+name = "verity"
+version = "1.0.0"
+description = "Verity — the governed semantic layer for trusted AI analytics"
+requires-python = ">=3.11"
+dependencies = ["pyyaml>=6.0"]
+
+[project.optional-dependencies]
+api = ["fastapi>=0.110", "uvicorn>=0.29"]
+bigquery = ["google-cloud-bigquery"]
+postgres = ["psycopg[binary]"]
