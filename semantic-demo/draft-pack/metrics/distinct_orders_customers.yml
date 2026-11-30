@@ -1,0 +1,23 @@
+name: distinct_orders_customers
+label: Distinct Customers (Order)
+description: 'Draft: distinct customer_id seen in orders. Certifier must define what
+  ''active'' means (filters) before use.'
+synonyms: []
+measure:
+  agg: count_distinct
+  expr: orders.customer_id
+  filters: []
+time_dimension: orders.ordered_at
+grains:
+- day
+- week
+- month
+- quarter
+dimensions_allowed: []
+status: draft
+version: 0
+confidence: 0.7
+evidence:
+- type: schema
+  ref: actor FK orders.customer_id -> customers
+produced_by: openai:gpt-4o-mini prompt v1
