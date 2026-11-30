@@ -5,8 +5,8 @@
 - Row-level security per end-user group is NOT enforced; the warehouse credential is the security boundary.
 
 **Query coverage**
-- The Sprint 1 SQL compiler covers the demo pack's metric shapes (payments/orders families, derived AOV/refund-rate, item-grain margin). A newly certified draft metric with a new shape is governed and listed immediately, but compiling it may require a registry entry — first post-MVP item.
-- One warehouse per workspace in the pilot flow; BigQuery connector is crawl/profile-complete but was verified with a fake client, not a live GCP project.
+- Two compilers: a registry compiler for the demo pack's rich shapes (payments/orders families, derived AOV/refund-rate, item-grain margin; SQLite + Postgres dialects), and a generic compiler (Sprint 7) that builds SQL from any certified single-table metric's YAML — so a freshly certified draft (count_*, sum_*, distinct_*, avg) is answerable immediately, including one-hop dimension grouping via a certified join. Derived metrics and multi-metric cross-family questions still need registry entries.
+- Connections (Sprint 7): `POST /v1/connections` tests, crawls, and drafts a Postgres or SQLite warehouse into its own workspace with its own packs. Postgres workspace files store the DSN locally (workspaces/ is gitignored) — production must use a secret-manager reference instead. BigQuery is crawl/profile-complete but was verified with a fake client, not a live GCP project, and has no workspace/Ask execution yet.
 - LLM enrichment and LLM planning need an API key; without one, drafting is deterministic and planning is rule-based (both fully functional, less flexible phrasing).
 
 **Platform**
