@@ -1,0 +1,53 @@
+name: average_payments_amount
+label: Average Amount per Payment
+description: 'Proposed ratio: sum_payments_amount / count_payments on payments. Both
+  parents must be certified first; the ratio then binds their certified versions and
+  refuses if either is re-certified without re-confirmation.'
+synonyms:
+- average payment amount
+- amount per payment
+- avg payment amount
+measure:
+  agg: derived
+  expr: sum_payments_amount / count_payments
+  filters: []
+derived:
+  kind: ratio
+  proposal: true
+  numerator:
+    name: sum_payments_amount
+    version: null
+  denominator:
+    name: count_payments
+    version: null
+  base_table: payments
+  zero_denominator: 'null'
+tier: review
+tier_reason: proposed ratio of two recommended drafts on the same fact table (money
+  sum / row count). Review tier only, never auto-certified, and inert until both parents
+  are certified
+confidence: 0.558
+evidence:
+- type: schema
+  ref: sum_payments_amount and count_payments share base table payments and time dimension
+    payments.paid_at
+time_dimension: payments.paid_at
+time_dimension_type: TIMESTAMP
+grains:
+- day
+- week
+- month
+- quarter
+- year
+dimensions_allowed:
+- order.status
+- payment.refunded
+- payment.status
+suggested_filters: []
+table_role: fact
+table_role_reason: 'payments is fact-shaped: event time (paid_at), 1 outgoing key(s),
+  measures (amount), 467 rows'
+format: money
+status: draft
+version: 0
+produced_by: deterministic-draft-model prompt v1

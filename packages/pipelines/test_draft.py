@@ -12,10 +12,12 @@ if not DB.exists(): build()
 con = sqlite3.connect(DB); graph = crawl_connection(con, "sqlite", include_samples=True); con.close()
 out = pathlib.Path(__file__).resolve().parents[2] / "semantic-demo" / "draft-pack"
 report = run_draft(graph, out)
-assert report["counts"] == {"entities": 5, "joins": 4, "metrics": 8}, report["counts"]
+assert report["counts"] == {"entities": 5, "joins": 4, "metrics": 13}  # Sprint 10: +2 avg, +2 demoted rate sums kept, +1 ratio proposal, report["counts"]
 assert all(j["confidence"] >= 0.9 for j in [yaml.safe_load((out/"joins/joins.yml").read_text())["joins"]][0]), "FK joins must be high confidence"
-queue = report["review_queue_lowest_confidence_first"]
-assert queue == sorted(queue, key=lambda x: x["confidence"]), "review queue must be lowest-confidence first"
+queue = report["review_queue_recommended_first"]
+from packages.pipelines.roles import TIER_ORDER
+assert queue == sorted(queue, key=lambda x: (TIER_ORDER[x["tier"]], -x["confidence"], x["kind"], x["name"])), "review queue must be recommended-first (Sprint 10), confidence-ranked inside tiers"
+assert queue[0]["tier"] == "recommended" and queue[-1]["tier"] == "probably_not"
 for f in (out / "metrics").glob("*.yml"):
     m = yaml.safe_load(f.read_text()); assert m["status"] == "draft" and m["confidence"] and m["evidence"], f
 # governance: drafts must NOT leak into the queryable pack

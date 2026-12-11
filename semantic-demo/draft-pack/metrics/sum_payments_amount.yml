@@ -2,15 +2,26 @@ name: sum_payments_amount
 label: Total Amount (Payment)
 description: 'Draft: sum of payments.amount. Certifier must decide status/filter rules
   (see suggested_filters) and a business name.'
-synonyms: []
+synonyms:
+- total payment amount
+- payment amount total
+- total amount
 measure:
   agg: sum
   expr: payments.amount
   filters: []
-confidence: 0.85
+tier: recommended
+tier_reason: "additive measure on a fact table \u2014 payments is fact-shaped: event\
+  \ time (paid_at), 1 outgoing key(s), measures (amount), 467 rows. Status/filter\
+  \ rules are still the certifier's call"
+confidence: 0.882
 evidence:
 - type: schema
-  ref: additive numeric column payments.amount, distinct=467
+  ref: numeric column payments.amount, distinct=467, min=6.25, max=7302.06
+- type: table_role
+  ref: 'payments is fact-shaped: event time (paid_at), 1 outgoing key(s), measures
+    (amount), 467 rows'
+time_dimension_type: TIMESTAMP
 time_dimension: payments.paid_at
 grains:
 - day
@@ -42,6 +53,9 @@ suggested_filters:
   kind: boolean
   confirmed: false
   reason: refunded is a boolean flag; decide whether this metric filters on it
+table_role: fact
+table_role_reason: 'payments is fact-shaped: event time (paid_at), 1 outgoing key(s),
+  measures (amount), 467 rows'
 status: draft
 version: 0
 produced_by: deterministic-draft-model prompt v1

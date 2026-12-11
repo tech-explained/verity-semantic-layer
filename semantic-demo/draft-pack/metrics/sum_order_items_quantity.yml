@@ -2,15 +2,25 @@ name: sum_order_items_quantity
 label: Total Quantity (Order Item)
 description: 'Draft: sum of order_items.quantity. Certifier must decide status/filter
   rules (see suggested_filters) and a business name.'
-synonyms: []
+synonyms:
+- total order item quantity
+- order item quantity total
+- total quantity
 measure:
   agg: sum
   expr: order_items.quantity
   filters: []
-confidence: 0.85
+tier: recommended
+tier_reason: "additive measure on a fact table \u2014 order_items is fact-shaped without\
+  \ its own time column: measures (quantity, unit_price) at the grain of order_id,\
+  \ product_id (line-item shape). Status/filter rules are still the certifier's call"
+confidence: 0.857
 evidence:
 - type: schema
-  ref: additive numeric column order_items.quantity, distinct=4
+  ref: numeric column order_items.quantity, distinct=4, min=1, max=4
+- type: table_role
+  ref: 'order_items is fact-shaped without its own time column: measures (quantity,
+    unit_price) at the grain of order_id, product_id (line-item shape)'
 time_dimension: null
 grains:
 - day
@@ -25,6 +35,9 @@ dimensions_allowed:
 - product.name
 - product.unit_cost
 suggested_filters: []
+table_role: fact
+table_role_reason: 'order_items is fact-shaped without its own time column: measures
+  (quantity, unit_price) at the grain of order_id, product_id (line-item shape)'
 status: draft
 version: 0
 produced_by: deterministic-draft-model prompt v1

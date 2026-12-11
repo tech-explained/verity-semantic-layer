@@ -23,7 +23,8 @@ from .plan import plan as make_plan, MONTHS
 from .retrieve import retrieve
 from .validate import validate
 from .compile import quote_bq_ident, quote_ident
-from .generic_compile import compile_generic, cost_warnings
+from .generic_compile import (compile_generic, compile_metric_detailed,
+                              cost_warnings, extract_ratio_notes)
 from packages.connectors.bigquery import BigQueryCostRefusal, summarize_costs
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -183,6 +184,25 @@ def _ask_inner(question, db_path=None, pack=None, conn_spec=None, extra_compiler
     except Exception as e:
         return {**base, "status": "refuse", "answer": f"Refused: execution failed or exceeded its budget ({type(e).__name__}: {e}). Narrow the question and retry.", "definitions": [], "sql": sql, "chart": None, "rows": [], "cost": _cost(), "warnings": warnings}
     rows = [{k: jsonable(v) for k, v in zip(cols, r)} for r in fetched[:10000]]
+    # Sprint 10 ratio: the internal denominator column becomes reasons,
+    # never a mystery column in the answer table; lineage carries both
+    # parents with versions and the exact SQL fragments they contributed.
+    derived_lineage = None
+    if len(p.metrics) == 1 and (pack["metrics"][p.metrics[0]].get("derived")):
+        _m = pack["metrics"][p.metrics[0]]
+        rows, ratio_notes = extract_ratio_notes(rows, p.metrics[0])
+        warnings = warnings + ratio_notes
+        try:
+            _sql, _meta = compile_metric_detailed(
+                p.metrics[0], _m, pack,
+                dimension=p.dimensions[0] if p.dimensions else None,
+                time_range=p.time_range, dialect=dialect)
+            from packages.semantic.derived import lineage as _ratio_lineage
+            derived_lineage = _ratio_lineage(_m, pack["metrics"],
+                                             (_meta or {}).get("fragments"))
+            derived_lineage["notes"] = ratio_notes
+        except Exception:
+            derived_lineage = None   # the answer SQL above already compiled
     if len(rows) == 1 and "grp" not in rows[0]:
         parts = [f"{pack['metrics'][m]['label']} was {_fmt(pack['metrics'][m], rows[0].get(m))}" for m in out_metrics]
         answer = "; ".join(parts) + (f" ({p.time_range['label']})" if p.time_range else " (all time)") + "."
@@ -192,7 +212,8 @@ def _ask_inner(question, db_path=None, pack=None, conn_spec=None, extra_compiler
         chart = {"type": "bar", "data": rows}
     lineage = {"metrics": [f"{n} v{pack['metrics'][n]['version']}" for n in p.metrics],
                "dimensions": p.dimensions, "time_range": p.time_range, "row_count": len(rows),
-               "dialect": dialect, "time_anchor": str(anchor) if anchor else None}
+               "dialect": dialect, "time_anchor": str(anchor) if anchor else None,
+               **({"derived": derived_lineage} if derived_lineage else {})}
     return {**base, "answer": answer, "definitions": definitions, "sql": sql, "chart": chart,
             "rows": rows, "lineage": lineage, "truncated": truncated,
             "cost": _cost(), "warnings": warnings}

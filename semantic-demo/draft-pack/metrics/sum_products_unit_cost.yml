@@ -1,0 +1,45 @@
+name: sum_products_unit_cost
+label: Total Unit Cost (Product)
+description: 'Draft: sum of products.unit_cost. Certifier must decide status/filter
+  rules (see suggested_filters) and a business name.'
+synonyms:
+- total product unit cost
+- product unit cost total
+- total unit cost
+measure:
+  agg: sum
+  expr: products.unit_cost
+  filters: []
+tier: probably_not
+tier_reason: "unit_cost is a per-row rate/price \u2014 summing rates across rows is\
+  \ not revenue; the average, or rate x quantity modelled by a human, might be"
+non_additive:
+  kind: rate
+  reason: "unit_cost is a per-row rate/price \u2014 summing rates across rows is not\
+    \ revenue; the average, or rate x quantity modelled by a human, might be"
+confidence: 0.222
+evidence:
+- type: schema
+  ref: numeric column products.unit_cost, distinct=20, min=2.27, max=503.37
+- type: table_role
+  ref: 'products is dimension-shaped: identity (id) plus 2 attribute(s), 1 table(s)
+    point at it, 20 rows'
+time_dimension: null
+grains:
+- day
+- week
+- month
+- quarter
+- year
+dimensions_allowed:
+- product.category
+- product.name
+- product.unit_cost
+suggested_filters: []
+table_role: dimension
+table_role_reason: 'products is dimension-shaped: identity (id) plus 2 attribute(s),
+  1 table(s) point at it, 20 rows'
+status: draft
+version: 0
+produced_by: deterministic-draft-model prompt v1
+format: money

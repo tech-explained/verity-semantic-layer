@@ -90,6 +90,67 @@ def parse_time(q, anchor):
         return {"start": f"{y}-01-01", "end": f"{y+1}-01-01", "label": str(y)}
     return None
 
+_STOPWORDS = {"what", "was", "were", "is", "are", "the", "a", "an", "of", "for",
+              "in", "on", "by", "per", "how", "many", "much", "show", "me",
+              "total", "give", "list", "get", "our", "my", "and", "or", "to",
+              "last", "this", "month", "quarter", "year", "day", "week",
+              "did", "do", "does", "have", "has", "with", "from", "all"}
+
+
+def _content_tokens(text):
+    return {t for t in re.split(r"[^a-z0-9]+", str(text).lower())
+            if t and t not in _STOPWORDS}
+
+
+def _nearest(question, candidates, limit=5):
+    """Token-overlap neighbours for a REFUSAL message only. This never
+    answers anything: exact-phrase matching decides what a question means
+    (the Sprint 9 fix), and overlap here only picks which certified words
+    the refusal teaches. No fuzzy guessing back in through the side door."""
+    qt = _content_tokens(question)
+    scored = []
+    for name, words in candidates.items():
+        ct = _content_tokens(words)
+        # A shared stem counts half: "sales" should surface "sale" metrics
+        # in the teaching list without ever matching them for an answer.
+        score = len(qt & ct) + 0.5 * sum(
+            1 for q in qt - ct for c in ct
+            if len(q) >= 4 and len(c) >= 4 and (q.startswith(c[:4]) or c.startswith(q[:4])))
+        if score:
+            scored.append((-score, name))
+    return [n for _, n in sorted(scored)[:limit]]
+
+
+def _metric_vocabulary(pack, names):
+    parts = []
+    for n in names:
+        m = pack["metrics"][n]
+        syn = [s for s in (m.get("synonyms") or [])][:4]
+        parts.append(f"{m.get('label', n)} ({n}"
+                     + (f"; also: {', '.join(syn)}" if syn else "") + ")")
+    return "; ".join(parts)
+
+
+def _no_metric_refusal(question, pack):
+    if not pack["metrics"]:
+        return ("No certified metric matches this question. Certified metrics: "
+                "(none yet) — certify a first metric from the review queue "
+                "and Ask starts working.")
+    candidates = {n: " ".join([n.replace("_", " "), str(m.get("label") or "")]
+                              + [str(s) for s in m.get("synonyms") or []])
+                  for n, m in pack["metrics"].items()}
+    near = _nearest(question, candidates)
+    shown = near or sorted(pack["metrics"])[:10]
+    more = len(pack["metrics"]) - len(shown)
+    return ("No certified metric matches this question — Verity matches "
+            "certified labels and synonyms exactly and will not guess which "
+            "metric you meant. "
+            + ("Nearest certified vocabulary: " if near else "Certified metrics: ")
+            + _metric_vocabulary(pack, shown)
+            + (f"; and {more} more certified metric(s)" if more > 0 else "")
+            + ". Ask with one of those phrases, or certify the metric this "
+              "question needs.")
+
 def _pii_refusal(q, pack):
     for ename, e in pack["entities"].items():
         for col in e.get("pii_columns") or []:
@@ -140,8 +201,20 @@ def resolve_dimensions(q, pack, metrics):
     # a wrong answer, the one outcome worse than a refusal.
     matches = exact
     if not matches:
-        return [], "refuse", (f"'by {tail}' does not match any certified dimension in this "
-                              f"workspace. Refused rather than guessing a grouping.")
+        near = _nearest(tail, {d: d.replace(".", " ").replace("_", " ") + " "
+                                + " ".join(phrases)
+                                for d, phrases in index.items()})
+        allowed_dims = sorted({d for name in metrics
+                               for d in pack["metrics"][name].get("dimensions_allowed") or []})
+        return [], "refuse", (
+            f"'by {tail}' does not match any certified dimension in this "
+            "workspace. Refused rather than guessing a grouping — exact "
+            "phrases only, so a same-named dimension on another entity is "
+            "never substituted. "
+            + (f"Nearest certified dimensions: {', '.join(near)}. " if near else "")
+            + (f"Dimensions allowed for {', '.join(metrics)}: "
+               f"{', '.join(allowed_dims) or 'none'}; time grains: "
+               f"{', '.join(GRAINS)}."))
     allowed = set()
     for name in metrics:
         allowed |= set(pack["metrics"][name].get("dimensions_allowed") or [])
@@ -149,7 +222,10 @@ def resolve_dimensions(q, pack, metrics):
     if not usable:
         return [], "refuse", (f"'by {tail}' ({', '.join(sorted(matches))}) is not an allowed "
                               f"dimension for {', '.join(metrics)} — no certified join path "
-                              f"supports it. Refused rather than inventing one.")
+                              f"supports it. Refused rather than inventing one. "
+                              f"Dimensions allowed here: "
+                              f"{', '.join(sorted(allowed)) or 'none'}; time grains: "
+                              f"{', '.join(GRAINS)}.")
     if len(usable) > 1:
         return [], "clarify", (f"'by {tail}' could mean {', '.join(usable)}. Which certified "
                                f"dimension should I group by?")
@@ -179,9 +255,7 @@ def plan(question, anchor=None, pack=None):
                       f"Which certified definition should I use?")
         return QueryPlan(status="clarify", reason=reason, retrieved=hits)
     if not hits:
-        return QueryPlan(status="refuse",
-                         reason="No certified metric matches this question. Certified metrics: "
-                                + (", ".join(sorted(pack["metrics"])) or "(none yet)") + ".")
+        return QueryPlan(status="refuse", reason=_no_metric_refusal(question, pack))
     metrics = [h["metric"] for h in hits]
     dims, err_status, err_reason = resolve_dimensions(q, pack, metrics)
     if err_status:

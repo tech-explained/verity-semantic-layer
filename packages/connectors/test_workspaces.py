@@ -15,7 +15,7 @@ def main():
     if not db.exists(): build_demo_db(db)
     ws_meta = create_workspace("test-shop", {"type": "sqlite", "path": str(db)})
     wid = ws_meta["id"]; ws = WS_ROOT / wid
-    assert ws_meta["draft_counts"] == {"entities": 5, "joins": 4, "metrics": 8}, ws_meta["draft_counts"]
+    assert ws_meta["draft_counts"] == {"entities": 5, "joins": 4, "metrics": 13}, ws_meta["draft_counts"]
     # governance: ask before certification -> refuse (metric not certified)
     pack0 = load_pack(ws / "pack")
     r0 = ask("sum payments amount", pack=pack0, conn_spec={"type": "sqlite", "path": str(db)})

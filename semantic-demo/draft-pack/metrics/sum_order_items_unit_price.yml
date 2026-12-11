@@ -1,0 +1,47 @@
+name: sum_order_items_unit_price
+label: Total Unit Price (Order Item)
+description: 'Draft: sum of order_items.unit_price. Certifier must decide status/filter
+  rules (see suggested_filters) and a business name.'
+synonyms:
+- total order item unit price
+- order item unit price total
+- total unit price
+measure:
+  agg: sum
+  expr: order_items.unit_price
+  filters: []
+tier: probably_not
+tier_reason: "unit_price is a per-row rate/price \u2014 summing rates across rows\
+  \ is not revenue; the average, or rate x quantity modelled by a human, might be"
+non_additive:
+  kind: rate
+  reason: "unit_price is a per-row rate/price \u2014 summing rates across rows is\
+    \ not revenue; the average, or rate x quantity modelled by a human, might be"
+confidence: 0.311
+evidence:
+- type: schema
+  ref: numeric column order_items.unit_price, distinct=1012, min=6.18, max=1186.74
+- type: table_role
+  ref: 'order_items is fact-shaped without its own time column: measures (quantity,
+    unit_price) at the grain of order_id, product_id (line-item shape)'
+time_dimension: null
+grains:
+- day
+- week
+- month
+- quarter
+- year
+dimensions_allowed:
+- order.status
+- order_item.quantity
+- product.category
+- product.name
+- product.unit_cost
+suggested_filters: []
+table_role: fact
+table_role_reason: 'order_items is fact-shaped without its own time column: measures
+  (quantity, unit_price) at the grain of order_id, product_id (line-item shape)'
+status: draft
+version: 0
+produced_by: deterministic-draft-model prompt v1
+format: money

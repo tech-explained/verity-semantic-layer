@@ -1,0 +1,43 @@
+name: avg_products_unit_cost
+label: Average Unit Cost (Product)
+description: "Draft: average of products.unit_cost per row. unit_cost is a per-row\
+  \ rate/price \u2014 summing rates across rows is not revenue; the average, or rate\
+  \ x quantity modelled by a human, might be"
+synonyms:
+- average product unit cost
+- avg product unit cost
+measure:
+  agg: avg
+  expr: products.unit_cost
+  filters: []
+tier: review
+tier_reason: "average proposed because the sum is not honest: unit_cost is a per-row\
+  \ rate/price \u2014 summing rates across rows is not revenue; the average, or rate\
+  \ x quantity modelled by a human, might be Averages are review-tier only \u2014\
+  \ a human confirms the per-row meaning and filters"
+confidence: 0.539
+evidence:
+- type: schema
+  ref: per-row numeric products.unit_cost (rate)
+- type: table_role
+  ref: 'products is dimension-shaped: identity (id) plus 2 attribute(s), 1 table(s)
+    point at it, 20 rows'
+time_dimension: null
+grains:
+- day
+- week
+- month
+- quarter
+- year
+dimensions_allowed:
+- product.category
+- product.name
+- product.unit_cost
+suggested_filters: []
+table_role: dimension
+table_role_reason: 'products is dimension-shaped: identity (id) plus 2 attribute(s),
+  1 table(s) point at it, 20 rows'
+status: draft
+version: 0
+produced_by: deterministic-draft-model prompt v1
+format: money

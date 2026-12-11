@@ -2,102 +2,219 @@
   "counts": {
     "entities": 5,
     "joins": 4,
-    "metrics": 8
+    "metrics": 13
   },
-  "avg_confidence": 0.865,
-  "review_queue_lowest_confidence_first": [
-    {
-      "kind": "metric",
-      "name": "distinct_orders_customers",
-      "confidence": 0.7
+  "metric_tiers": {
+    "recommended": 6,
+    "review": 5,
+    "probably_not": 2
+  },
+  "table_roles": {
+    "customers": {
+      "role": "dimension",
+      "role_reason": "customers is dimension-shaped: people-shaped (person PII present), 1 table(s) point at it, 60 rows"
     },
-    {
-      "kind": "metric",
-      "name": "count_customers",
-      "confidence": 0.8
+    "order_items": {
+      "role": "fact",
+      "role_reason": "order_items is fact-shaped without its own time column: measures (quantity, unit_price) at the grain of order_id, product_id (line-item shape)"
     },
-    {
-      "kind": "metric",
-      "name": "count_order_items",
-      "confidence": 0.8
+    "orders": {
+      "role": "fact",
+      "role_reason": "orders is fact-shaped: event time (ordered_at), 1 outgoing key(s), 511 rows"
     },
-    {
-      "kind": "metric",
-      "name": "count_orders",
-      "confidence": 0.8
+    "payments": {
+      "role": "fact",
+      "role_reason": "payments is fact-shaped: event time (paid_at), 1 outgoing key(s), measures (amount), 467 rows"
     },
+    "products": {
+      "role": "dimension",
+      "role_reason": "products is dimension-shaped: identity (id) plus 2 attribute(s), 1 table(s) point at it, 20 rows"
+    }
+  },
+  "avg_confidence": 0.758,
+  "review_queue_recommended_first": [
     {
       "kind": "metric",
-      "name": "count_payments",
-      "confidence": 0.8
-    },
-    {
-      "kind": "metric",
-      "name": "count_products",
-      "confidence": 0.8
+      "name": "sum_payments_amount",
+      "confidence": 0.882,
+      "tier": "recommended",
+      "table_role": "fact",
+      "tier_reason": "additive measure on a fact table \u2014 payments is fact-shaped: event time (paid_at), 1 outgoing key(s), measures (amount), 467 rows. Status/filter rules are still the certifier's call"
     },
     {
       "kind": "metric",
       "name": "sum_order_items_quantity",
-      "confidence": 0.85
+      "confidence": 0.857,
+      "tier": "recommended",
+      "table_role": "fact",
+      "tier_reason": "additive measure on a fact table \u2014 order_items is fact-shaped without its own time column: measures (quantity, unit_price) at the grain of order_id, product_id (line-item shape). Status/filter rules are still the certifier's call"
     },
     {
       "kind": "metric",
-      "name": "sum_payments_amount",
-      "confidence": 0.85
+      "name": "distinct_orders_customers",
+      "confidence": 0.843,
+      "tier": "recommended",
+      "table_role": "fact",
+      "tier_reason": "distinct actors seen in a fact table \u2014 orders is fact-shaped: event time (ordered_at), 1 outgoing key(s), 511 rows. What 'active' means is still the certifier's filter call"
     },
     {
-      "kind": "entity",
-      "name": "customer",
-      "confidence": 0.9
+      "kind": "metric",
+      "name": "count_orders",
+      "confidence": 0.837,
+      "tier": "recommended",
+      "table_role": "fact",
+      "tier_reason": "row count on a fact table \u2014 orders is fact-shaped: event time (ordered_at), 1 outgoing key(s), 511 rows. The certifier still decides status/filter rules"
     },
     {
-      "kind": "entity",
-      "name": "order_item",
-      "confidence": 0.9
+      "kind": "metric",
+      "name": "count_payments",
+      "confidence": 0.837,
+      "tier": "recommended",
+      "table_role": "fact",
+      "tier_reason": "row count on a fact table \u2014 payments is fact-shaped: event time (paid_at), 1 outgoing key(s), measures (amount), 467 rows. The certifier still decides status/filter rules"
     },
     {
-      "kind": "entity",
-      "name": "order",
-      "confidence": 0.9
-    },
-    {
-      "kind": "entity",
-      "name": "payment",
-      "confidence": 0.9
-    },
-    {
-      "kind": "entity",
-      "name": "product",
-      "confidence": 0.9
-    },
-    {
-      "kind": "join",
-      "name": "order_item_order",
-      "confidence": 0.95
-    },
-    {
-      "kind": "join",
-      "name": "order_item_product",
-      "confidence": 0.95
+      "kind": "metric",
+      "name": "count_order_items",
+      "confidence": 0.823,
+      "tier": "recommended",
+      "table_role": "fact",
+      "tier_reason": "row count on a fact table \u2014 order_items is fact-shaped without its own time column: measures (quantity, unit_price) at the grain of order_id, product_id (line-item shape). The certifier still decides status/filter rules"
     },
     {
       "kind": "join",
       "name": "order_customer",
-      "confidence": 0.95
+      "confidence": 0.95,
+      "tier": "review",
+      "table_role": null,
+      "tier_reason": "structural draft \u2014 a join is confirmed by a human, never ranked as a metric"
+    },
+    {
+      "kind": "join",
+      "name": "order_item_order",
+      "confidence": 0.95,
+      "tier": "review",
+      "table_role": null,
+      "tier_reason": "structural draft \u2014 a join is confirmed by a human, never ranked as a metric"
+    },
+    {
+      "kind": "join",
+      "name": "order_item_product",
+      "confidence": 0.95,
+      "tier": "review",
+      "table_role": null,
+      "tier_reason": "structural draft \u2014 a join is confirmed by a human, never ranked as a metric"
     },
     {
       "kind": "join",
       "name": "payment_order",
-      "confidence": 0.95
+      "confidence": 0.95,
+      "tier": "review",
+      "table_role": null,
+      "tier_reason": "structural draft \u2014 a join is confirmed by a human, never ranked as a metric"
+    },
+    {
+      "kind": "entity",
+      "name": "customer",
+      "confidence": 0.9,
+      "tier": "review",
+      "table_role": "dimension",
+      "tier_reason": "customers is dimension-shaped: people-shaped (person PII present), 1 table(s) point at it, 60 rows"
+    },
+    {
+      "kind": "entity",
+      "name": "order",
+      "confidence": 0.9,
+      "tier": "review",
+      "table_role": "fact",
+      "tier_reason": "orders is fact-shaped: event time (ordered_at), 1 outgoing key(s), 511 rows"
+    },
+    {
+      "kind": "entity",
+      "name": "order_item",
+      "confidence": 0.9,
+      "tier": "review",
+      "table_role": "fact",
+      "tier_reason": "order_items is fact-shaped without its own time column: measures (quantity, unit_price) at the grain of order_id, product_id (line-item shape)"
+    },
+    {
+      "kind": "entity",
+      "name": "payment",
+      "confidence": 0.9,
+      "tier": "review",
+      "table_role": "fact",
+      "tier_reason": "payments is fact-shaped: event time (paid_at), 1 outgoing key(s), measures (amount), 467 rows"
+    },
+    {
+      "kind": "entity",
+      "name": "product",
+      "confidence": 0.9,
+      "tier": "review",
+      "table_role": "dimension",
+      "tier_reason": "products is dimension-shaped: identity (id) plus 2 attribute(s), 1 table(s) point at it, 20 rows"
+    },
+    {
+      "kind": "metric",
+      "name": "avg_order_items_unit_price",
+      "confidence": 0.594,
+      "tier": "review",
+      "table_role": "fact",
+      "tier_reason": "average proposed because the sum is not honest: unit_price is a per-row rate/price \u2014 summing rates across rows is not revenue; the average, or rate x quantity modelled by a human, might be Averages are review-tier only \u2014 a human confirms the per-row meaning and filters"
+    },
+    {
+      "kind": "metric",
+      "name": "average_payments_amount",
+      "confidence": 0.558,
+      "tier": "review",
+      "table_role": "fact",
+      "tier_reason": "proposed ratio of two recommended drafts on the same fact table (money sum / row count). Review tier only, never auto-certified, and inert until both parents are certified"
+    },
+    {
+      "kind": "metric",
+      "name": "count_customers",
+      "confidence": 0.556,
+      "tier": "review",
+      "table_role": "dimension",
+      "tier_reason": "counting a dimension can be real (how many customers exist) but is rarely the first metric a pilot needs \u2014 customers is dimension-shaped: people-shaped (person PII present), 1 table(s) point at it, 60 rows"
+    },
+    {
+      "kind": "metric",
+      "name": "avg_products_unit_cost",
+      "confidence": 0.539,
+      "tier": "review",
+      "table_role": "dimension",
+      "tier_reason": "average proposed because the sum is not honest: unit_cost is a per-row rate/price \u2014 summing rates across rows is not revenue; the average, or rate x quantity modelled by a human, might be Averages are review-tier only \u2014 a human confirms the per-row meaning and filters"
+    },
+    {
+      "kind": "metric",
+      "name": "count_products",
+      "confidence": 0.512,
+      "tier": "review",
+      "table_role": "dimension",
+      "tier_reason": "counting a dimension can be real (how many products exist) but is rarely the first metric a pilot needs \u2014 products is dimension-shaped: identity (id) plus 2 attribute(s), 1 table(s) point at it, 20 rows"
+    },
+    {
+      "kind": "metric",
+      "name": "sum_order_items_unit_price",
+      "confidence": 0.311,
+      "tier": "probably_not",
+      "table_role": "fact",
+      "tier_reason": "unit_price is a per-row rate/price \u2014 summing rates across rows is not revenue; the average, or rate x quantity modelled by a human, might be"
+    },
+    {
+      "kind": "metric",
+      "name": "sum_products_unit_cost",
+      "confidence": 0.222,
+      "tier": "probably_not",
+      "table_role": "dimension",
+      "tier_reason": "unit_cost is a per-row rate/price \u2014 summing rates across rows is not revenue; the average, or rate x quantity modelled by a human, might be"
     }
   ],
   "log": [
     "entities: 5 drafted",
     "joins: 4 drafted (4 FK-backed, 0 name-inferred)",
-    "metrics: skipped sum for rate column order_items.unit_price (per-row rate, not additive)",
-    "metrics: skipped sum for rate column products.unit_cost (per-row rate, not additive)",
-    "metrics: 8 drafted, 6 unconfirmed filter suggestions",
+    "derived: 1 ratio proposal(s) in review tier (inert until both parents are certified)",
+    "metrics: 13 drafted, tiers {'recommended': 6, 'review': 5, 'probably_not': 2}, 6 unconfirmed filter suggestions",
     "enrich: no LLM configured \u2014 deterministic drafts kept"
   ],
   "producer": "deterministic-draft-model prompt v1"

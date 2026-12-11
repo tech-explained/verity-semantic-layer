@@ -121,7 +121,7 @@ def create_workspace(name, conn_spec, include_samples=False, schemas=None, store
     cred.write_text(json.dumps(meta, indent=2))
     os.chmod(cred, 0o600)  # may hold a DSN: owner-only, and no endpoint returns it raw
     return {**meta, "draft_counts": report["counts"], "avg_confidence": report["avg_confidence"],
-            "review_queue_count": len(report["review_queue_lowest_confidence_first"])}
+            "review_queue_count": len(report["review_queue_recommended_first"])}
 
 def get_workspace(wid):
     p = WS_ROOT / wid / "connection.json"

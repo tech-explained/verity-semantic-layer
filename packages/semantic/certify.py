@@ -13,6 +13,7 @@ Validation on certify: metrics must reference a known table (from certified enti
 reference known entities. A failed validation blocks certification — no overrides."""
 import datetime, json, pathlib
 import yaml
+from packages.pipelines.roles import TIER_ORDER
 
 KINDS = {"metric": "metrics", "entity": "entities", "join": "joins"}
 
@@ -37,21 +38,90 @@ def _find(pack, kind, name):
     return (p, _load(p), None) if p.exists() else (None, None, None)
 
 def review_queue(draft_pack, certified_pack):
-    """Draft objects awaiting a decision, lowest confidence first. Objects whose name is
-    already certified at an equal-or-newer draft are still listed (re-certification)."""
+    """Draft objects awaiting a decision, RECOMMENDED first (Sprint 10).
+
+    Metrics carry their tier, the reason for it, and the table role behind
+    it; entities and joins are structural drafts and sit in review. Inside
+    a tier, confidence ranks — and confidence is now scored from evidence,
+    so the ordering is falsifiable rather than decorative. Demoted drafts
+    are still here, last and collapsed in the UI, never deleted: the
+    drafter will sometimes be wrong and the human is the certifier.
+    Objects whose name is already certified are still listed
+    (re-certification)."""
     items = []
     for kind in ("entity", "metric"):
         for f in sorted((pathlib.Path(draft_pack) / KINDS[kind]).glob("*.yml")):
             o = _load(f)
             if o.get("status") == "draft":
-                items.append({"kind": kind, "name": o["name"], "confidence": o.get("confidence", 0),
-                              "label": o.get("label", ""), "path": str(f)})
+                tier = o.get("tier") if kind == "metric" else "review"
+                items.append({
+                    "kind": kind, "name": o["name"],
+                    "confidence": o.get("confidence", 0),
+                    "label": o.get("label", ""), "path": str(f),
+                    "tier": tier if tier in TIER_ORDER else "review",
+                    "tier_reason": (o.get("tier_reason") if kind == "metric"
+                                    else o.get("table_role_reason"))
+                                   or "drafted before tiering existed — no tier "
+                                      "evidence recorded; review it on its merits",
+                    "table_role": o.get("table_role"),
+                    "duplicate_of": o.get("duplicate_of"),
+                    "agg": (o.get("measure") or {}).get("agg"),
+                    "derived": o.get("derived") if kind == "metric" else None,
+                    "non_additive": o.get("non_additive")})
     jp = pathlib.Path(draft_pack) / "joins" / "joins.yml"
     if jp.exists():
         for j in _load(jp).get("joins", []):
             if j.get("status") == "draft":
-                items.append({"kind": "join", "name": j["name"], "confidence": j.get("confidence", 0), "label": j.get("on", ""), "path": str(jp)})
-    return sorted(items, key=lambda x: x["confidence"])
+                items.append({"kind": "join", "name": j["name"],
+                              "confidence": j.get("confidence", 0),
+                              "label": j.get("on", ""), "path": str(jp),
+                              "tier": "review",
+                              "tier_reason": "structural draft — a join is "
+                                             "confirmed by a human, never "
+                                             "ranked as a metric",
+                              "table_role": None, "duplicate_of": None,
+                              "agg": None, "derived": None, "non_additive": None})
+    return sorted(items, key=lambda x: (TIER_ORDER[x["tier"]], -x["confidence"],
+                                        x["kind"], x["name"]))
+
+
+def bulk_reject(draft_pack, certified_pack, reviewer, reason, tier=None,
+                kind=None, items=None):
+    """Reject a whole tier/section, or an explicit list — each object
+    rejected individually with the reason kept on it, plus one bulk audit
+    entry naming the set. There is deliberately NO bulk certify anywhere
+    in Verity: rejection is housekeeping, certification is governance,
+    and governance stays one-by-one."""
+    if not (reviewer and str(reason or "").strip()):
+        raise ValueError("bulk reject needs a reviewer and a reason — both "
+                         "are kept with every rejected draft")
+    queue = review_queue(draft_pack, certified_pack)
+    if items:
+        wanted = {(i.get("kind"), i.get("name")) for i in items}
+        chosen = [q for q in queue if (q["kind"], q["name"]) in wanted]
+        missing = sorted(wanted - {(q["kind"], q["name"]) for q in chosen})
+        if missing:
+            raise ValueError(f"not draft objects in this queue: {missing} — "
+                             "nothing was rejected")
+    elif tier:
+        if tier not in TIER_ORDER:
+            raise ValueError(f"tier must be one of {sorted(TIER_ORDER)}")
+        chosen = [q for q in queue if q["tier"] == tier
+                  and (kind is None or q["kind"] == kind)]
+    else:
+        raise ValueError("send a tier (optionally with a kind) or an explicit "
+                         "items list — bulk reject never guesses its set")
+    rejected = []
+    for q in chosen:
+        reject(draft_pack, certified_pack, q["kind"], q["name"], reviewer,
+               reason)
+        rejected.append({"kind": q["kind"], "name": q["name"],
+                         "tier": q["tier"]})
+    entry = _log(certified_pack,
+                 {"action": "bulk_reject", "by": reviewer, "reason": reason,
+                  "tier": tier, "kind": kind, "count": len(rejected),
+                  "objects": rejected})
+    return {**entry, "rejected": rejected}
 
 def edit_draft(draft_pack, kind, name, updates, editor="unknown"):
     path, obj, idx = _find(draft_pack, kind, name)
@@ -90,10 +160,27 @@ def _validate_for_certify(obj, kind, certified_pack, draft_pack=None):
         for d in obj.get("dimensions_allowed", []) or []:
             if d not in dims: errors.append(f"dimension {d} is not a known dimension in this workspace")
         if not obj.get("description"): errors.append("description is required for certification")
+        if (obj.get("measure") or {}).get("agg") == "derived":
+            from .derived import check_parents, load_certified_metrics, stale_reason
+            if not obj.get("derived"):
+                errors.append("derived metric without a structured ratio "
+                              "definition cannot be certified")
+            else:
+                certified = load_certified_metrics(certified_pack)
+                stale = stale_reason(obj, certified)
+                if stale:
+                    errors.append(stale)
+                else:
+                    try:
+                        check_parents(obj["derived"]["numerator"]["name"],
+                                      obj["derived"]["denominator"]["name"],
+                                      certified)
+                    except (ValueError, KeyError) as e:
+                        errors.append(str(e))
     if kind == "entity" and not obj.get("table"): errors.append("entity must name its table")
     return errors
 
-def certify(draft_pack, certified_pack, kind, name, certifier):
+def certify(draft_pack, certified_pack, kind, name, certifier, acknowledge_warning=False):
     path, obj, idx = _find(draft_pack, kind, name)
     if obj is None: raise KeyError(f"{kind} {name} not found in draft pack")
     target_obj = obj["joins"][idx] if kind == "join" else obj  # _find returns the joins doc
@@ -128,8 +215,18 @@ def certify(draft_pack, certified_pack, kind, name, certifier):
     else:
         _dump(pathlib.Path(certified_pack) / KINDS[kind] / f"{name}.yml", new_obj)
         target_obj["status"] = "certified"; _dump(path, target_obj)
-    entry = _log(certified_pack, {"action": "certify", "kind": kind, "name": name, "version": new_obj["version"], "by": certifier})
-    return {**entry, "object": new_obj}
+    warnings = []
+    if target_obj.get("tier") == "probably_not":
+        warnings.append(
+            f"certified a probably_not draft over the drafter's demotion: "
+            f"{target_obj.get('tier_reason')} The human is the certifier — "
+            "this warning and the reason stay in the audit log")
+    entry = _log(certified_pack, {"action": "certify", "kind": kind, "name": name,
+                                  "version": new_obj["version"], "by": certifier,
+                                  "tier": target_obj.get("tier"),
+                                  "warnings": warnings,
+                                  "warning_acknowledged": bool(acknowledge_warning)})
+    return {**entry, "object": new_obj, "warnings": warnings}
 
 def reject(draft_pack, certified_pack, kind, name, reviewer, reason):
     path, obj, idx = _find(draft_pack, kind, name)

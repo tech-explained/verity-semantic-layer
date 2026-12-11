@@ -382,7 +382,7 @@ function Lineage({ lineage }: { lineage: any }) {
   if (typeof lineage !== "object") return <p>{String(lineage)}</p>;
   return (
     <ul style={{ margin: "4px 0" }}>
-      {Object.entries(lineage).map(([k, v]) => (
+      {Object.entries(lineage).filter(([k]) => k !== "derived").map(([k, v]) => (
         <li key={k}>
           <strong>{k}:</strong>{" "}
           {Array.isArray(v) ? (v.length ? v.map(String).join(", ") : "—")
@@ -391,6 +391,24 @@ function Lineage({ lineage }: { lineage: any }) {
             : String(v)}
         </li>
       ))}
+      {lineage.derived && (
+        <li>
+          <strong>derived ratio</strong> on <code>{lineage.derived.base_table}</code>
+          <ul>
+            {(["numerator", "denominator"] as const).map((role) => {
+              const p = lineage.derived[role] || {};
+              return (
+                <li key={role}>
+                  {role}: <code>{p.name}</code> v{p.bound_version}
+                  {p.label ? ` — ${p.label}` : ""}
+                  {p.sql_fragment ? <pre style={S.sql}>{p.sql_fragment}</pre> : null}
+                </li>
+              );
+            })}
+          </ul>
+          <span style={S.muted}>Zero denominator: {lineage.derived.zero_denominator}</span>
+        </li>
+      )}
     </ul>
   );
 }

@@ -117,6 +117,7 @@ class AskRequest(BaseModel):
 
 class CertifyRequest(BaseModel):
     certifier: str
+    acknowledge_warning: bool = False   # e.g. certifying a probably_not draft
 
 class RejectRequest(BaseModel):
     reviewer: str
@@ -180,7 +181,8 @@ def patch_object(kind: str, name: str, req: EditRequest):
 @app.post("/v1/objects/{kind}/{name}/certify")
 def certify_object(kind: str, name: str, req: CertifyRequest):
     _no_demo_in_trial()
-    return certify(DRAFT_PACK, CERT_PACK, kind, name, certifier=req.certifier)
+    return certify(DRAFT_PACK, CERT_PACK, kind, name, certifier=req.certifier,
+                   acknowledge_warning=req.acknowledge_warning)
 
 @app.post("/v1/objects/{kind}/{name}/reject")
 def reject_object(kind: str, name: str, req: RejectRequest):
@@ -213,7 +215,7 @@ def drafts_run():
     con = sqlite3.connect(DEMO_DB); graph = crawl_connection(con, "sqlite", include_samples=True); con.close()
     report = run_draft(graph, DRAFT_PACK, llm_client=get_client())
     return {"counts": report["counts"], "avg_confidence": report["avg_confidence"],
-            "review_queue": report["review_queue_lowest_confidence_first"], "draft_pack": str(DRAFT_PACK), "log": report["log"]}
+            "review_queue": report["review_queue_recommended_first"], "draft_pack": str(DRAFT_PACK), "log": report["log"]}
 
 @app.post("/v1/crawl/demo")
 def crawl_demo():
@@ -365,7 +367,8 @@ def ws_review_queue(wid: str):
 @app.post("/v1/workspaces/{wid}/review-queue/{kind}/{name}/certify")
 def ws_certify(wid: str, kind: str, name: str, body: CertifyRequest):
     meta, ws = _ws(wid)
-    try: return certify(ws / "draft-pack", ws / "pack", kind, name, body.certifier)
+    try: return certify(ws / "draft-pack", ws / "pack", kind, name, body.certifier,
+                        acknowledge_warning=body.acknowledge_warning)
     except ValueError as e: raise HTTPException(422, str(e))
 
 @app.post("/v1/workspaces/{wid}/review-queue/{kind}/{name}/reject")
@@ -378,6 +381,15 @@ def ws_metrics(wid: str):
     meta, ws = _ws(wid)
     pack = load_pack(ws / "pack")
     return {"workspace": wid, "certified_metrics": sorted(pack["metrics"].keys()),
+            "certified_metric_details": [
+                {"name": n, "label": m.get("label"), "version": m.get("version"),
+                 "agg": (m.get("measure") or {}).get("agg"),
+                 "expr": (m.get("measure") or {}).get("expr"),
+                 "base_table": ((m.get("derived") or {}).get("base_table")
+                                or str((m.get("measure") or {}).get("expr", "")).rsplit(".", 1)[0]),
+                 "time_dimension": m.get("time_dimension"),
+                 "derived": m.get("derived"), "tier": m.get("tier")}
+                for n, m in sorted(pack["metrics"].items())],
             "entities": sorted(pack["entities"].keys()), "joins": len(pack["joins"])}
 
 @app.post("/v1/workspaces/{wid}/ask")
@@ -417,7 +429,8 @@ def ws_preview_metric(wid: str, name: str, body: PreviewRequest):
     read-only with a timeout. This certifies nothing and makes nothing askable —
     it exists so nobody has to certify blind."""
     from packages.semantic.certify import get_draft_object
-    from packages.query.generic_compile import compile_metric, cost_warnings
+    from packages.query.generic_compile import (compile_metric, cost_warnings,
+                                               extract_ratio_notes)
     from packages.query.ask import bigquery_executor
     from packages.connectors.bigquery import BigQueryCostRefusal, summarize_costs
     meta, ws = _ws(wid)
@@ -463,6 +476,98 @@ def ws_preview_metric(wid: str, name: str, body: PreviewRequest):
         detail = trial.scrub(str(e)) if trial.enabled() else str(e)
         raise HTTPException(422, f"preview execution failed ({type(e).__name__}: {detail}); SQL was: {sql}")
     rows = [{k: jsonable(v) for k, v in zip(cols, r)} for r in fetched[:200]]
+    derived_lineage = None
+    if draft.get("derived"):
+        rows, ratio_notes = extract_ratio_notes(rows, name)
+        warnings = warnings + ratio_notes
+        from packages.semantic.derived import lineage as _ratio_lineage
+        derived_lineage = _ratio_lineage(draft, pack["metrics"])
+        derived_lineage["notes"] = ratio_notes
     return {"status": "ok", "sql": sql, "rows": rows, "row_count": len(rows), "truncated": truncated,
-            "cost": _cost(), "warnings": warnings,
+            "cost": _cost(), "warnings": warnings, "derived_lineage": derived_lineage,
             "note": "draft preview, read-only — not certified, not askable until you certify it"}
+
+
+# ---- Sprint 10: tiered queue actions, derived ratios, PII override ----
+# Bulk REJECT exists; bulk certify deliberately does not, here or anywhere
+# in Verity. Rejection is housekeeping, certification is governance.
+class BulkRejectRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    reviewer: str
+    reason: str
+    tier: str | None = None            # recommended | review | probably_not
+    kind: str | None = None            # optional section filter
+    items: list[dict] | None = None    # or explicit [{kind, name}, ...]
+
+@app.post("/v1/workspaces/{wid}/review-queue/bulk-reject")
+def ws_bulk_reject(wid: str, body: BulkRejectRequest):
+    from packages.semantic.certify import bulk_reject
+    meta, ws = _ws(wid)
+    return bulk_reject(ws / "draft-pack", ws / "pack", reviewer=body.reviewer,
+                       reason=body.reason, tier=body.tier, kind=body.kind,
+                       items=body.items)
+
+class DerivedMetricRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: str
+    label: str
+    description: str
+    numerator: str                     # certified metric name
+    denominator: str                   # certified metric name, same base table
+    synonyms: list[str] | None = None
+    format: str | None = None          # money | percent | number
+    created_by: str = "unknown"
+
+@app.post("/v1/workspaces/{wid}/derived-metrics")
+def ws_create_derived(wid: str, body: DerivedMetricRequest):
+    """Create a ratio DRAFT from two certified same-table metrics. Cross-
+    table, uncertified, derived-of-derived and time-disagreeing parents
+    are refused with the limit named. Creating certifies nothing."""
+    from packages.semantic.derived import create_ratio_draft
+    meta, ws = _ws(wid)
+    return create_ratio_draft(ws, body.name, body.label, body.description,
+                              body.numerator, body.denominator,
+                              created_by=body.created_by,
+                              synonyms=body.synonyms, format=body.format)
+
+class ReconfirmRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    by: str
+
+@app.post("/v1/workspaces/{wid}/derived-metrics/{name}/reconfirm")
+def ws_reconfirm_derived(wid: str, name: str, body: ReconfirmRequest):
+    """Bind a proposal to its now-certified parents (stays a draft), or
+    re-confirm a stale certified ratio at a new version. The human action
+    a stale refusal points at; nothing drifts on a schedule."""
+    from packages.semantic.derived import reconfirm_ratio
+    meta, ws = _ws(wid)
+    return reconfirm_ratio(ws, name, by=body.by)
+
+class PiiOverrideRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    column: str                        # qualified column on the entity's table
+    pii_suspected: bool
+    reason: str
+    editor: str
+
+@app.post("/v1/workspaces/{wid}/objects/entity/{name}/pii-override")
+def ws_pii_override(wid: str, name: str, body: PiiOverrideRequest):
+    """Override one PII heuristic flag, recorded and audited. The crawl's
+    original call stays on record beside the human's."""
+    from packages.semantic.workspace_edit import override_pii
+    meta, ws = _ws(wid)
+    return override_pii(ws, name, body.column, body.pii_suspected,
+                        body.reason, body.editor)
+
+class CloneMetricRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: str
+    created_by: str = "unknown"
+
+@app.post("/v1/workspaces/{wid}/objects/metric/{name}/clone")
+def ws_clone_metric(wid: str, name: str, body: CloneMetricRequest):
+    """Clone a metric as a new draft (completed vs all counts for a ratio).
+    No certification carries over."""
+    from packages.semantic.workspace_edit import clone_metric_draft
+    meta, ws = _ws(wid)
+    return clone_metric_draft(ws, name, body.name, created_by=body.created_by)

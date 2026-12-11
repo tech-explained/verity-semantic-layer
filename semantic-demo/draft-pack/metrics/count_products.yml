@@ -2,15 +2,26 @@ name: count_products
 label: Product Count
 description: 'Draft: count of rows in products. Certifier must decide the business
   filters (see suggested_filters) before this means anything.'
-synonyms: []
+synonyms:
+- products
+- how many products
+- number of products
+- product count
 measure:
   agg: count
   expr: products.id
   filters: []
-confidence: 0.8
+tier: review
+tier_reason: "counting a dimension can be real (how many products exist) but is rarely\
+  \ the first metric a pilot needs \u2014 products is dimension-shaped: identity (id)\
+  \ plus 2 attribute(s), 1 table(s) point at it, 20 rows"
+confidence: 0.512
 evidence:
 - type: schema
   ref: row count pattern on products (20 rows)
+- type: table_role
+  ref: 'products is dimension-shaped: identity (id) plus 2 attribute(s), 1 table(s)
+    point at it, 20 rows'
 time_dimension: null
 grains:
 - day
@@ -23,6 +34,9 @@ dimensions_allowed:
 - product.name
 - product.unit_cost
 suggested_filters: []
+table_role: dimension
+table_role_reason: 'products is dimension-shaped: identity (id) plus 2 attribute(s),
+  1 table(s) point at it, 20 rows'
 status: draft
 version: 0
 produced_by: deterministic-draft-model prompt v1

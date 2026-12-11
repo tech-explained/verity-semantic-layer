@@ -16,6 +16,13 @@ pii_columns:
 - customers.first_name
 - customers.last_name
 - customers.email
+pii_column_reasons:
+  customers.first_name: first_name is a person's name (first_name shape)
+  customers.last_name: last_name is a person's name (last_name shape)
+  customers.email: email carries the PII token 'email'
+table_role: dimension
+table_role_reason: 'customers is dimension-shaped: people-shaped (person PII present),
+  1 table(s) point at it, 60 rows'
 evidence:
 - type: schema
   ref: table customers, pk=id, rows=60

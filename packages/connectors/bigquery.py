@@ -63,7 +63,7 @@ TABLESAMPLE or skip); APPROX_* profile numbers are approximate and say so.
 import re
 from types import SimpleNamespace
 
-from packages.pipelines.crawl import _is_pii, _jsonable
+from packages.pipelines.crawl import _is_pii, _jsonable, apply_pii_context
 
 DEFAULT_PER_QUERY_CAP_BYTES = 1_000_000_000     # 1 GB, conservative on purpose
 DEFAULT_CRAWL_BUDGET_BYTES = 10_000_000_000     # 10 GB for a whole crawl
@@ -698,6 +698,10 @@ def crawl_metadata(spec, client):
                 "clustering_fields": list(getattr(table, "clustering_fields", None) or []),
                 "candidate_keys": [],
                 "columns": [_column(f) for f in (table.schema or [])]})
+            # Sibling context + reasons before any profile SQL exists:
+            # bare name / free text on a people table must be counts-only
+            # by construction, exactly as in Postgres/SQLite.
+            apply_pii_context(tables[-1])
     tables.sort(key=lambda t: t["qualified_name"])
     return {"dialect": "bigquery", "billing_project": spec["billing_project"],
             "data_project": spec["data_project"], "datasets": spec["datasets"],
@@ -801,7 +805,8 @@ def _preview(spec, graph, plans):
                 "clustering_fields": t["clustering_fields"],
                 "columns": [{"name": c["name"], "type": c["type"], "nullable": c["nullable"],
                              "nested": c["nested"], "repeated": c["repeated"],
-                             "pii_suspected": c["profile"]["pii_suspected"]}
+                             "pii_suspected": c["profile"]["pii_suspected"],
+                             "pii_reason": c["profile"].get("pii_reason")}
                             for c in t["columns"]],
                 "profile": {"action": plan["action"], "basis": plan["basis"],
                             "sample_percent": plan["sample_percent"],

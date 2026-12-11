@@ -11,6 +11,10 @@ dimensions:
 - name: status
   column: orders.status
 pii_columns: []
+pii_column_reasons: {}
+table_role: fact
+table_role_reason: 'orders is fact-shaped: event time (ordered_at), 1 outgoing key(s),
+  511 rows'
 evidence:
 - type: schema
   ref: table orders, pk=id, rows=511

@@ -15,6 +15,10 @@ dimensions:
 - name: unit_cost
   column: products.unit_cost
 pii_columns: []
+pii_column_reasons: {}
+table_role: dimension
+table_role_reason: 'products is dimension-shaped: identity (id) plus 2 attribute(s),
+  1 table(s) point at it, 20 rows'
 evidence:
 - type: schema
   ref: table products, pk=id, rows=20

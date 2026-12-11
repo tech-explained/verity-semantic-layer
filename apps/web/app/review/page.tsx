@@ -4,6 +4,7 @@
 // are certify/reject against the demo draft pack.
 import { useEffect, useState } from "react";
 import { ErrorBox, ReviewerField, S, api, fmtConfidence, post, useReviewer } from "../../lib/ui";
+import { TierBadge } from "../../lib/sprint10";
 
 export default function Review() {
   const [queue, setQueue] = useState<any[]>([]);
@@ -15,7 +16,7 @@ export default function Review() {
   async function load() {
     try {
       const j = await api("/v1/review-queue");
-      setQueue([...(j.queue || [])].sort((a, b) => (Number(a.confidence) || 0) - (Number(b.confidence) || 0)));
+      setQueue(j.queue || []); // server sorts recommended-first (Sprint 10)
       setErr(null);
     } catch (e) { setErr(e); }
   }
@@ -43,7 +44,7 @@ export default function Review() {
   return (
     <main style={S.main}>
       <p><a href="/">← Home</a></p>
-      <h1>Demo review queue — lowest confidence first</h1>
+      <h1>Demo review queue — recommended first, with reasons</h1>
       <p style={S.muted}>
         Drafts from the built-in demo warehouse. For a connected warehouse, use its workspace
         page instead — that flow adds editing and a live preview before certifying.
@@ -57,7 +58,7 @@ export default function Review() {
           <thead>
             <tr>
               <th style={S.th}>Confidence</th><th style={S.th}>Kind</th><th style={S.th}>Name</th>
-              <th style={S.th}>Draft label</th><th style={S.th}>Decide</th>
+              <th style={S.th}>Tier and why</th><th style={S.th}>Decide</th>
             </tr>
           </thead>
           <tbody>
@@ -68,7 +69,11 @@ export default function Review() {
                   <td style={S.td}>{fmtConfidence(x.confidence)}</td>
                   <td style={S.td}>{x.kind}</td>
                   <td style={S.td}><code>{x.name}</code></td>
-                  <td style={S.td}>{x.label}</td>
+                  <td style={S.td}>
+                    {x.label}
+                    <div style={{ marginTop: 4 }}><TierBadge tier={x.tier} /></div>
+                    <div style={{ fontSize: 13, color: "#333", marginTop: 4 }}>{x.tier_reason}</div>
+                  </td>
                   <td style={S.td}>
                     <button style={S.buttonPlain} onClick={() => act(x, "certify")}>Certify</button>{" "}
                     <input style={{ ...S.input, width: 160 }} placeholder="Reject reason"

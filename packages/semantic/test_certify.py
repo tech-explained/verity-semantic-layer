@@ -9,7 +9,8 @@ tmp = pathlib.Path(tempfile.mkdtemp())
 draft, cert = tmp / "draft-pack", tmp / "pack"
 shutil.copytree(ROOT / "semantic-demo/draft-pack", draft); shutil.copytree(ROOT / "semantic-demo/pack", cert)
 q = review_queue(draft, cert)
-assert q and q == sorted(q, key=lambda x: x["confidence"]), q
+from packages.pipelines.roles import TIER_ORDER
+assert q and q == sorted(q, key=lambda x: (TIER_ORDER[x["tier"]], -x["confidence"], x["kind"], x["name"])), q
 n0 = len(q)
 # edit a draft metric's label + synonyms, then certify it
 edit_draft(draft, "metric", "distinct_orders_customers", {"label": "Active Customers (draft-certified)", "synonyms": ["active customers"]}, editor="da")

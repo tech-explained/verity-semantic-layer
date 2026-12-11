@@ -1,0 +1,45 @@
+name: avg_order_items_unit_price
+label: Average Unit Price (Order Item)
+description: "Draft: average of order_items.unit_price per row. unit_price is a per-row\
+  \ rate/price \u2014 summing rates across rows is not revenue; the average, or rate\
+  \ x quantity modelled by a human, might be"
+synonyms:
+- average order item unit price
+- avg order item unit price
+measure:
+  agg: avg
+  expr: order_items.unit_price
+  filters: []
+tier: review
+tier_reason: "average proposed because the sum is not honest: unit_price is a per-row\
+  \ rate/price \u2014 summing rates across rows is not revenue; the average, or rate\
+  \ x quantity modelled by a human, might be Averages are review-tier only \u2014\
+  \ a human confirms the per-row meaning and filters"
+confidence: 0.594
+evidence:
+- type: schema
+  ref: per-row numeric order_items.unit_price (rate)
+- type: table_role
+  ref: 'order_items is fact-shaped without its own time column: measures (quantity,
+    unit_price) at the grain of order_id, product_id (line-item shape)'
+time_dimension: null
+grains:
+- day
+- week
+- month
+- quarter
+- year
+dimensions_allowed:
+- order.status
+- order_item.quantity
+- product.category
+- product.name
+- product.unit_cost
+suggested_filters: []
+table_role: fact
+table_role_reason: 'order_items is fact-shaped without its own time column: measures
+  (quantity, unit_price) at the grain of order_id, product_id (line-item shape)'
+status: draft
+version: 0
+produced_by: deterministic-draft-model prompt v1
+format: money

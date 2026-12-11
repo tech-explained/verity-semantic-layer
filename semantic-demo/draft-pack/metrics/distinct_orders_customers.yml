@@ -2,15 +2,25 @@ name: distinct_orders_customers
 label: Distinct Customers (Order)
 description: 'Draft: distinct customer_id seen in orders. Certifier must define what
   ''active'' means (filters) before use.'
-synonyms: []
+synonyms:
+- distinct customers
+- unique customers
+- distinct customers (order)
 measure:
   agg: count_distinct
   expr: orders.customer_id
   filters: []
-confidence: 0.7
+tier: recommended
+tier_reason: "distinct actors seen in a fact table \u2014 orders is fact-shaped: event\
+  \ time (ordered_at), 1 outgoing key(s), 511 rows. What 'active' means is still the\
+  \ certifier's filter call"
+confidence: 0.843
 evidence:
 - type: schema
   ref: actor key orders.customer_id
+- type: table_role
+  ref: 'orders is fact-shaped: event time (ordered_at), 1 outgoing key(s), 511 rows'
+time_dimension_type: TIMESTAMP
 time_dimension: orders.ordered_at
 grains:
 - day
@@ -34,6 +44,9 @@ suggested_filters:
   confirmed: false
   reason: status is a status-like enum with 3 observed values; pick the ones this
     metric should count
+table_role: fact
+table_role_reason: 'orders is fact-shaped: event time (ordered_at), 1 outgoing key(s),
+  511 rows'
 status: draft
 version: 0
 produced_by: deterministic-draft-model prompt v1

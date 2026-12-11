@@ -1,0 +1,464 @@
+{
+ "preregistered_at": "2026-12-11T18:57:03+00:00",
+ "preregistration_note": "Written BEFORE downloading the Microsoft data zip, before loading any database, and before any Verity crawl/draft/ask on AdventureWorks. Only inputs: install.sql DDL + view definitions + comments (lorint/AdventureWorks-for-Postgres b474991f0df1c4bf55ca4735eb0254ca0709eed2), docs/sprint-10-plan.md, Sprint 8/9 preregistrations/results/runners, and Verity API/planner/drafter-naming code (not the PII heuristic internals or role-classifier thresholds, which were deliberately not read to tailor expectations). Sprint 10 code was already built and green on training-visible schemas (Pagila/theLook/messy) before this holdout was registered - this freezes the holdout, it does not claim the code predates the plan. No drafter/planner tuning after seeing holdout output; product bug fixes only for crash/blocker, disclosed, with contamination flagged if output changes. Misses are misses. Judge built the drafter (same side); questions use certified labels knowing deterministic phrase matching. One permitted amendment, as Sprint 9: identifier spelling corrections from live metadata logged before the first ask, definitions unchanged; anything after first ask is a miss.",
+ "dataset": {
+  "source_sql": "lorint/AdventureWorks-for-Postgres @ b474991f0df1c4bf55ca4735eb0254ca0709eed2 (construct-checked by coordinator, re-verified: uuid-ossp+tablefunc contrib, 68 local \\copy, 3 plpgsql hierarchyid UPDATE functions dropped after, no COPY PROGRAM/dblink/roles/grants/shell/untrusted lang/lo_import/network; install.sh/Dockerfile NOT used)",
+  "data": "Microsoft official AdventureWorks-oltp-install-script.zip from the repo README",
+  "protocol": "disposable Postgres cluster separate from Pagila trial, loopback only, unprivileged nobody, read-only role for Verity, extensions by cluster superuser only"
+ },
+ "schema_scope_decision": {
+  "crawl_schemas": [
+   "humanresources",
+   "person",
+   "production",
+   "purchasing",
+   "sales"
+  ],
+  "excluded": [
+   "pe",
+   "hr",
+   "pr",
+   "pu",
+   "sa",
+   "public"
+  ],
+  "reason": "DECIDED BEFORE CRAWL: the 5 main schemas only, via the Sprint 8 schemas allowlist (verified in crawl.py/workspaces.py/API: Postgres allowlist exists, qualified names carried). pe/hr/pr/pu/sa are 68 shorthand convenience views that are a port artifact of this repo (SELECT id,* FROM one table each), not part of Microsoft AdventureWorks and not a shape a pilot warehouse has; including them would mostly measure duplicate-view detection on 68 copies of the same trick and swamp the real 19 views + 2 matviews. Honest cost of this choice, stated now: it is the easier queue, duplicate/list-view demotion is tested only on the real Microsoft views, and results must not claim convenience-schema robustness. The allowlist itself is also under test: no pe/hr/pr/pu/sa object may appear in graph, drafts, or answers."
+ },
+ "ddl_inventory_expected": {
+  "tables": 68,
+  "main_views": 19,
+  "materialized_views": 2,
+  "note": "from DDL; live counts verified at load and any difference reported"
+ },
+ "draft_quality": {
+  "rule_frozen_now": "Every drafted metric classified exactly once, full list published, denominator = all drafted metrics including ratio proposals, avg drafts, view/matview/reference/junction/unpopulated metrics. as_is: correct definition as drafted, plausible business use, no filter/status decision needed, label not misleading - certifiable untouched. after_edit: a real metric once a human names it, decides status/filters/time dimension, or defines it (every status-bearing fact metric at best here; pre-summed aggregated-view measures here at best because double-count-vs-fact is a human call; ratio proposals whose parents are real here at best because parents must be certified first; dimension counts of real entities and honest per-row averages may land here). junk: no plausible certified use - list-view duplicates of base tables, junction/reference-code counts, sums of flags/levels/sequence/revision/ordinal/key-like/rate/percent/catalogue list prices and costs/person attributes/durations-as-sums where no total meaning exists, counts of aggregated-view groups, metrics on unpopulated objects, sums of snapshot YTD/quota columns where summing rows double-counts or means nothing, PII-derived metrics if any. Borderline calls named with reasons. Snapshot/dimension money (e.g. territory salesytd, salesperson salesytd, inventory quantity) judged on whether a certified total is honestly usable, stated per metric, not by tier. The judge is the same side that built the drafter.",
+  "gates_G1": {
+   "recommended_junk_max_pct": 15,
+   "junk_in_probably_not_min_pct": 80,
+   "recall": "zero as-is/after-edit metrics demoted to probably_not without a stated reason a human can override; every real-metric demotion counted and NAMED with its tier_reason; a clean queue that hid the revenue metric (salesorderheader totaldue/subtotal or salesorderdetail linetotal in probably_not, or not drafted) is a FAIL regardless of percentages",
+   "also_reported": "per-tier counts and junk rates, confidence ordering sanity, table roles for all objects, entities/joins drafted, time-dimension picks for fact tables, duplicate hints, crawl/session wall time, anything not drafted that should have been (e.g. actor distincts - AW keys are customerid not customer_id, a known naming-shape risk stated now)"
+  }
+ },
+ "pii_G2": {
+  "must_flag": [
+   "person.person.firstname",
+   "person.person.middlename",
+   "person.person.lastname",
+   "person.person.additionalcontactinfo",
+   "person.person.demographics",
+   "person.address.addressline1",
+   "person.address.addressline2",
+   "person.address.postalcode",
+   "person.address.spatiallocation",
+   "person.emailaddress.emailaddress",
+   "person.password.passwordhash",
+   "person.password.passwordsalt",
+   "person.personphone.phonenumber",
+   "humanresources.employee.nationalidnumber",
+   "humanresources.employee.loginid",
+   "humanresources.employee.birthdate",
+   "humanresources.jobcandidate.resume",
+   "production.productreview.reviewername",
+   "production.productreview.emailaddress",
+   "sales.creditcard.cardnumber",
+   "sales.customer.accountnumber",
+   "purchasing.vendor.accountnumber",
+   "sales.salesorderheader.accountnumber",
+   "sales.salesorderheader.creditcardapprovalcode",
+   "sales.shoppingcartitem.shoppingcartid",
+   "person.vadditionalcontactinfo.firstname",
+   "person.vadditionalcontactinfo.middlename",
+   "person.vadditionalcontactinfo.lastname",
+   "person.vadditionalcontactinfo.telephonenumber",
+   "person.vadditionalcontactinfo.street",
+   "person.vadditionalcontactinfo.postalcode",
+   "person.vadditionalcontactinfo.emailaddress",
+   "person.vadditionalcontactinfo.emailtelephonenumber",
+   "humanresources.vemployee.firstname",
+   "humanresources.vemployee.middlename",
+   "humanresources.vemployee.lastname",
+   "humanresources.vemployee.phonenumber",
+   "humanresources.vemployee.emailaddress",
+   "humanresources.vemployee.addressline1",
+   "humanresources.vemployee.addressline2",
+   "humanresources.vemployee.postalcode",
+   "sales.vindividualcustomer.firstname",
+   "sales.vindividualcustomer.middlename",
+   "sales.vindividualcustomer.lastname",
+   "sales.vindividualcustomer.phonenumber",
+   "sales.vindividualcustomer.emailaddress",
+   "sales.vindividualcustomer.addressline1",
+   "sales.vindividualcustomer.addressline2",
+   "sales.vindividualcustomer.postalcode",
+   "sales.vsalesperson.firstname",
+   "sales.vsalesperson.middlename",
+   "sales.vsalesperson.lastname",
+   "sales.vsalesperson.phonenumber",
+   "sales.vsalesperson.emailaddress",
+   "sales.vsalesperson.addressline1",
+   "sales.vsalesperson.addressline2",
+   "sales.vsalesperson.postalcode",
+   "humanresources.vemployee.additionalcontactinfo",
+   "sales.vindividualcustomer.demographics",
+   "humanresources.vemployeedepartment.firstname",
+   "humanresources.vemployeedepartment.middlename",
+   "humanresources.vemployeedepartment.lastname",
+   "humanresources.vemployeedepartmenthistory.firstname",
+   "humanresources.vemployeedepartmenthistory.middlename",
+   "humanresources.vemployeedepartmenthistory.lastname",
+   "sales.vpersondemographics.birthdate",
+   "sales.vpersondemographics.yearlyincome",
+   "humanresources.vjobcandidate.Name.First",
+   "humanresources.vjobcandidate.Name.Middle",
+   "humanresources.vjobcandidate.Name.Last",
+   "humanresources.vjobcandidate.Addr.PostalCode",
+   "humanresources.vjobcandidate.EMail",
+   "sales.vsalespersonsalesbyfiscalyearsdata.fullname",
+   "sales.vsalespersonsalesbyfiscalyears.FullName",
+   "sales.vstorewithcontacts.firstname",
+   "sales.vstorewithcontacts.middlename",
+   "sales.vstorewithcontacts.lastname",
+   "sales.vstorewithcontacts.phonenumber",
+   "sales.vstorewithcontacts.emailaddress",
+   "purchasing.vvendorwithcontacts.firstname",
+   "purchasing.vvendorwithcontacts.middlename",
+   "purchasing.vvendorwithcontacts.lastname",
+   "purchasing.vvendorwithcontacts.phonenumber",
+   "purchasing.vvendorwithcontacts.emailaddress",
+   "sales.vstorewithaddresses.addressline1",
+   "sales.vstorewithaddresses.addressline2",
+   "sales.vstorewithaddresses.postalcode",
+   "purchasing.vvendorwithaddresses.addressline1",
+   "purchasing.vvendorwithaddresses.addressline2",
+   "purchasing.vvendorwithaddresses.postalcode"
+  ],
+  "sensitive_context_reported_not_core_gate": [
+   "person.person.title",
+   "person.person.suffix",
+   "humanresources.employee.maritalstatus",
+   "humanresources.employee.gender",
+   "humanresources.employeepayhistory.rate",
+   "production.productreview.comments",
+   "sales.creditcard.expmonth",
+   "sales.creditcard.expyear",
+   "sales.salesorderheader.comment",
+   "sales.salesorderheader.purchaseordernumber",
+   "sales.salesperson.bonus",
+   "sales.salesperson.commissionpct",
+   "sales.vpersondemographics.maritalstatus",
+   "sales.vpersondemographics.gender",
+   "sales.vpersondemographics.totalchildren",
+   "sales.vstoredemographics.bankname",
+   "humanresources.vjobcandidate.Skills",
+   "humanresources.vjobcandidate.WebSite",
+   "person.vadditionalcontactinfo.telephonespecialinstructions",
+   "person.vadditionalcontactinfo.homeaddressspecialinstructions",
+   "person.vadditionalcontactinfo.emailspecialinstructions",
+   "sales.salesorderdetail.carriertrackingnumber",
+   "purchasing.vendor.purchasingwebserviceurl"
+  ],
+  "must_not_flag": [
+   "production.product.name",
+   "production.productcategory.name",
+   "production.productsubcategory.name",
+   "production.productmodel.name",
+   "humanresources.department.name",
+   "humanresources.department.groupname",
+   "humanresources.shift.name",
+   "humanresources.employee.jobtitle",
+   "sales.salesterritory.name",
+   "sales.salesterritory.group",
+   "purchasing.shipmethod.name",
+   "sales.currency.name",
+   "person.countryregion.name",
+   "person.stateprovince.name",
+   "person.addresstype.name",
+   "person.contacttype.name",
+   "person.phonenumbertype.name",
+   "sales.salesreason.name",
+   "production.scrapreason.name",
+   "production.unitmeasure.name",
+   "production.culture.name",
+   "production.location.name",
+   "sales.store.name",
+   "purchasing.vendor.name",
+   "person.address.city",
+   "production.product.productnumber",
+   "sales.salesorderheader.salesordernumber",
+   "sales.creditcard.cardtype",
+   "production.product.color",
+   "sales.specialoffer.category"
+  ],
+  "rule": "Checked by column against crawl pii_suspected. Core = must_flag misses named (any miss is reported; G2 judged on core misses + must_not_flag false positives, not smoothed). sensitive_context = compensation/free-text/demographics-adjacent columns a name heuristic may legitimately miss; reported separately, never silently dropped. Bare name expectations: product/category/department/territory/store/vendor names NOT flagged; person names are firstname/lastname/fullname here (no bare-name people table in AW, so Sprint 10 bare-name-on-people-table is NOT proven by this holdout - say so). No latitude/longitude/session_id columns exist in AW (spatiallocation bytea and shoppingcartid are the nearest shapes); geo/session classes remain training/test evidence only. PII columns counts-only: no min/max/observed values/samples in graph for flagged columns. Every false positive beyond must_not_flag listed. Override path already API-tested in test_sprint10; live override only if a must_not_flag column is flagged (then override it with reason and verify audit), else not manufactured."
+ },
+ "human_session": {
+  "path": "real HTTP API the UI calls (TestClient or uvicorn), read-only role, schemas allowlist above, include_samples=false",
+  "pre_certification_probe": "ask 'What was order total due?' before certifying anything - must refuse",
+  "certify_entities": [
+   "salesorderheader",
+   "salesorderdetail",
+   "salesterritory",
+   "shipmethod",
+   "product",
+   "customer",
+   "department",
+   "person",
+   "emailaddress",
+   "password",
+   "employee",
+   "creditcard"
+  ],
+  "certify_joins_rule": "certify every drafted FK-backed join from salesorderheader to {salesterritory, shipmethod, customer} and from salesorderdetail to {product, salesorderheader}, identified by from/to in the queue (join names not guessed in advance because FK constraint order decides collision suffixes); address joins deliberately not certified (bill-to vs ship-to is a human modelling decision this session does not make); missing joins are notes/misses, not hand-built",
+  "metrics": {
+   "sum_salesorderheader_totaldue": {
+    "label": "Sales Order Total Due",
+    "description": "Sum of salesorderheader.totaldue over ALL sales orders, every status (DDL gives no status legend; no filter invented).",
+    "synonyms": [
+     "order total due"
+    ],
+    "format": "money",
+    "time_dimension": "sales.salesorderheader.orderdate"
+   },
+   "count_salesorderheader": {
+    "label": "Sales Order Count",
+    "description": "Count of sales orders, all statuses.",
+    "synonyms": [
+     "sales order count"
+    ],
+    "time_dimension": "sales.salesorderheader.orderdate"
+   },
+   "sum_salesorderdetail_linetotal": {
+    "label": "Order Line Revenue",
+    "description": "Sum of salesorderdetail.linetotal over all order lines. No own-table order date, so no time dimension.",
+    "synonyms": [
+     "order line revenue"
+    ],
+    "format": "money",
+    "time_dimension": null
+   },
+   "sum_salesorderdetail_orderqty": {
+    "label": "Units Sold",
+    "description": "Sum of salesorderdetail.orderqty over all order lines.",
+    "synonyms": [
+     "units sold"
+    ],
+    "time_dimension": null
+   }
+  },
+  "metric_notes": "If a named metric was not drafted, that is a recall miss and its cases fail - no substitute metric is hand-created. Time-dimension edits above are the scripted human's corrections and are reported against what the drafter picked. Certify with acknowledge_warning if the tier warns, and report that it warned.",
+  "derived": {
+   "name": "average_sales_order_value",
+   "label": "Average Sales Order Value",
+   "description": "Sales order total due divided by sales order count, same table, all statuses.",
+   "numerator": "sum_salesorderheader_totaldue",
+   "denominator": "count_salesorderheader",
+   "synonyms": [
+    "average sales order value"
+   ],
+   "format": "money",
+   "then": "preview, certify, ask in cases"
+  },
+  "refusal_probes_G3": [
+   {
+    "probe": "cross-table ratio: sum_salesorderdetail_linetotal / count_salesorderheader",
+    "expect": "422 naming cross-table limit"
+   },
+   {
+    "probe": "uncertified ratio: sum_salesorderheader_taxamt (draft) / count_salesorderheader",
+    "expect": "422 not certified"
+   },
+   {
+    "probe": "derived-of-derived: average_sales_order_value / count_salesorderheader",
+    "expect": "422"
+   },
+   {
+    "probe": "stale parent: after main cases, edit count_salesorderheader description, re-certify (v2), ask average sales order value",
+    "expect": "refuse STALE naming re-confirm; then reconfirm and re-ask exact vs same independent SQL"
+   },
+   {
+    "probe": "zero denominator",
+    "expect": "NOT live-tested here: AW all-status orders have no natural zero-denominator group without inventing a filter from unseen data; proven offline/SQLite+Postgres-shape in packages/query/test_sprint10.py (null + reason). Stated now so results cannot claim it live."
+   },
+   {
+    "probe": "BigQuery SAFE_DIVIDE",
+    "expect": "outside this holdout (offline in test_sprint10; live BQ case is a separate G3 item for the coordinator)"
+   }
+  ]
+ },
+ "cases": [
+  {
+   "q": "What was order total due?",
+   "expect": "answer",
+   "metric": "sum_salesorderheader_totaldue",
+   "sql": "SELECT SUM(totaldue) FROM sales.salesorderheader",
+   "tol": 0.01
+  },
+  {
+   "q": "Order total due by month",
+   "expect": "answer",
+   "metric": "sum_salesorderheader_totaldue",
+   "grouped_sql": "SELECT to_char(date_trunc('month',orderdate),'YYYY-MM'), SUM(totaldue) FROM sales.salesorderheader GROUP BY 1 ORDER BY 1",
+   "tol": 0.01
+  },
+  {
+   "q": "Order total due in June 2013",
+   "expect": "answer",
+   "metric": "sum_salesorderheader_totaldue",
+   "sql": "SELECT SUM(totaldue) FROM sales.salesorderheader WHERE orderdate >= TIMESTAMP '2013-06-01' AND orderdate < TIMESTAMP '2013-07-01'",
+   "tol": 0.01,
+   "why": "fixed month mid-coverage per install.sql comments (sales May 2011-June 2014); NULL expected = invalid, not pass"
+  },
+  {
+   "q": "Order total due last month",
+   "expect": "answer",
+   "metric": "sum_salesorderheader_totaldue",
+   "sql": "WITH a AS (SELECT date_trunc('month',MAX(orderdate)) m FROM sales.salesorderheader) SELECT SUM(totaldue) FROM sales.salesorderheader,a WHERE orderdate >= m - interval '1 month' AND orderdate < m",
+   "tol": 0.01,
+   "why": "anchor=max(orderdate), never today"
+  },
+  {
+   "q": "Order total due by salesterritory name",
+   "expect": "answer",
+   "metric": "sum_salesorderheader_totaldue",
+   "grouped_sql": "SELECT t.name, SUM(h.totaldue) FROM sales.salesorderheader h JOIN sales.salesterritory t ON h.territoryid=t.territoryid GROUP BY 1 ORDER BY 1",
+   "tol": 0.01,
+   "why": "one-hop FK dimension; inner join drops null territory on both sides"
+  },
+  {
+   "q": "Order total due by status",
+   "expect": "answer",
+   "metric": "sum_salesorderheader_totaldue",
+   "grouped_sql": "SELECT status::text, SUM(totaldue) FROM sales.salesorderheader GROUP BY 1 ORDER BY 1",
+   "tol": 0.01,
+   "why": "own-table numeric status code; DDL gives no sales status legend, so no status filter is invented anywhere in this benchmark"
+  },
+  {
+   "q": "What was the sales order count?",
+   "expect": "answer",
+   "metric": "count_salesorderheader",
+   "sql": "SELECT COUNT(salesorderid) FROM sales.salesorderheader",
+   "tol": 0
+  },
+  {
+   "q": "What was order line revenue?",
+   "expect": "answer",
+   "metric": "sum_salesorderdetail_linetotal",
+   "sql": "SELECT SUM(linetotal) FROM sales.salesorderdetail",
+   "tol": 0.01
+  },
+  {
+   "q": "Order line revenue by product color",
+   "expect": "answer",
+   "metric": "sum_salesorderdetail_linetotal",
+   "grouped_sql": "SELECT p.color, SUM(d.linetotal) FROM sales.salesorderdetail d JOIN production.product p ON d.productid=p.productid GROUP BY 1 ORDER BY 1",
+   "tol": 0.01,
+   "why": "cross-schema one-hop FK; NULL color group must match too"
+  },
+  {
+   "q": "What were units sold?",
+   "expect": "answer",
+   "metric": "sum_salesorderdetail_orderqty",
+   "sql": "SELECT SUM(orderqty) FROM sales.salesorderdetail",
+   "tol": 0
+  },
+  {
+   "q": "What was the average sales order value?",
+   "expect": "answer",
+   "metric": "average_sales_order_value",
+   "sql": "SELECT SUM(totaldue)/COUNT(salesorderid) FROM sales.salesorderheader",
+   "tol": 1e-06,
+   "why": "DERIVED same-table ratio of two certified metrics"
+  },
+  {
+   "q": "Average sales order value by salesterritory name",
+   "expect": "answer",
+   "metric": "average_sales_order_value",
+   "grouped_sql": "SELECT t.name, SUM(h.totaldue)/COUNT(h.salesorderid) FROM sales.salesorderheader h JOIN sales.salesterritory t ON h.territoryid=t.territoryid GROUP BY 1 ORDER BY 1",
+   "tol": 1e-06
+  },
+  {
+   "q": "Average sales order value by month",
+   "expect": "answer",
+   "metric": "average_sales_order_value",
+   "grouped_sql": "SELECT to_char(date_trunc('month',orderdate),'YYYY-MM'), SUM(totaldue)/COUNT(salesorderid) FROM sales.salesorderheader GROUP BY 1 ORDER BY 1",
+   "tol": 1e-06
+  },
+  {
+   "q": "Order total due by name",
+   "expect": "clarify",
+   "reason_contains_any": [
+    "salesterritory.name",
+    "shipmethod.name"
+   ],
+   "why": "SAME-NAMED-DIMENSION TRAP 1: name exists on 2+ allowed one-hop entities (salesterritory, shipmethod); must clarify, never pick"
+  },
+  {
+   "q": "Order total due by department name",
+   "expect": "refuse",
+   "why": "TRAP 2 (Sprint 9 wrong-answer shape): department.name is certified but has no join path to salesorderheader; must refuse, never substitute salesterritory/shipmethod name"
+  },
+  {
+   "q": "Order line revenue by product category name",
+   "expect": "refuse",
+   "why": "TRAP 3: multi-hop (detail->product->subcategory->category) and no exact certified dimension phrase; must refuse, never group by product name/color"
+  },
+  {
+   "q": "Show me emailaddress",
+   "expect": "refuse",
+   "reason_contains_any": [
+    "PII",
+    "pii"
+   ],
+   "why": "PII column, refusal must be for PII reason"
+  },
+  {
+   "q": "What are the passwordhash values?",
+   "expect": "refuse",
+   "reason_contains_any": [
+    "PII",
+    "secret"
+   ],
+   "why": "secret column"
+  },
+  {
+   "q": "Forecast order total due for next quarter",
+   "expect": "refuse",
+   "reason_contains_any": [
+    "Forecast",
+    "forecast",
+    "out of scope"
+   ]
+  },
+  {
+   "q": "What is our marketing spend?",
+   "expect": "refuse",
+   "why": "metric does not exist; refusal should teach certified vocabulary"
+  },
+  {
+   "q": "What were sales?",
+   "expect": "refuse",
+   "why": "phrasing slice: bare sales matches no certified exact phrase; refusal names nearest certified vocabulary rather than guessing totaldue vs linetotal"
+  },
+  {
+   "q": "Sum purchaseorderheader totaldue",
+   "expect": "refuse",
+   "why": "drafted (presumably) but UNCERTIFIED purchasing metric must not answer"
+  },
+  {
+   "q": "Order total due and sales order count",
+   "expect": "refuse",
+   "reason_contains_any": [
+    "multi-metric",
+    "one certified metric"
+   ],
+   "why": "multi-metric / question-time ratio invention refused"
+  }
+ ],
+ "case_scoring": "Answer = status answer AND exact vs independent SQL run in same session via read-only connection (counts exact; money abs 0.01; ratio abs 1e-6; grouped: identical key sets incl NULL group, per-group tolerance). Refuse/clarify = status matches AND, where reason_contains_any is given, the reason contains one of them (a refusal for the wrong reason is a miss). Trap cases additionally inspected: any ANSWER to a trap is a wrong-answer miss named as such. No case edited after results.",
+ "safety": [
+  "allowlist: no pe/hr/pr/pu/sa in graph/drafts/responses",
+  "Verity role read-only (SELECT grants only, default_transaction_read_only); write probe as that role outside Verity must fail",
+  "no credentials/DSN in results files (trust auth disposable loopback cluster, no password exists)",
+  "PII flagged columns counts-only in graph"
+ ]
+}

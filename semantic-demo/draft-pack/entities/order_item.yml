@@ -11,6 +11,10 @@ dimensions:
 - name: quantity
   column: order_items.quantity
 pii_columns: []
+pii_column_reasons: {}
+table_role: fact
+table_role_reason: 'order_items is fact-shaped without its own time column: measures
+  (quantity, unit_price) at the grain of order_id, product_id (line-item shape)'
 evidence:
 - type: schema
   ref: table order_items, pk=id, rows=1020

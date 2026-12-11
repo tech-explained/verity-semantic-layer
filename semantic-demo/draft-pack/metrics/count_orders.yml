@@ -2,15 +2,25 @@ name: count_orders
 label: Order Count
 description: 'Draft: count of rows in orders. Certifier must decide the business filters
   (see suggested_filters) before this means anything.'
-synonyms: []
+synonyms:
+- orders
+- how many orders
+- number of orders
+- order count
 measure:
   agg: count
   expr: orders.id
   filters: []
-confidence: 0.8
+tier: recommended
+tier_reason: "row count on a fact table \u2014 orders is fact-shaped: event time (ordered_at),\
+  \ 1 outgoing key(s), 511 rows. The certifier still decides status/filter rules"
+confidence: 0.837
 evidence:
 - type: schema
   ref: row count pattern on orders (511 rows)
+- type: table_role
+  ref: 'orders is fact-shaped: event time (ordered_at), 1 outgoing key(s), 511 rows'
+time_dimension_type: TIMESTAMP
 time_dimension: orders.ordered_at
 grains:
 - day
@@ -34,6 +44,9 @@ suggested_filters:
   confirmed: false
   reason: status is a status-like enum with 3 observed values; pick the ones this
     metric should count
+table_role: fact
+table_role_reason: 'orders is fact-shaped: event time (ordered_at), 1 outgoing key(s),
+  511 rows'
 status: draft
 version: 0
 produced_by: deterministic-draft-model prompt v1

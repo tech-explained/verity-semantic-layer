@@ -2,15 +2,27 @@ name: count_payments
 label: Payment Count
 description: 'Draft: count of rows in payments. Certifier must decide the business
   filters (see suggested_filters) before this means anything.'
-synonyms: []
+synonyms:
+- payments
+- how many payments
+- number of payments
+- payment count
 measure:
   agg: count
   expr: payments.id
   filters: []
-confidence: 0.8
+tier: recommended
+tier_reason: "row count on a fact table \u2014 payments is fact-shaped: event time\
+  \ (paid_at), 1 outgoing key(s), measures (amount), 467 rows. The certifier still\
+  \ decides status/filter rules"
+confidence: 0.837
 evidence:
 - type: schema
   ref: row count pattern on payments (467 rows)
+- type: table_role
+  ref: 'payments is fact-shaped: event time (paid_at), 1 outgoing key(s), measures
+    (amount), 467 rows'
+time_dimension_type: TIMESTAMP
 time_dimension: payments.paid_at
 grains:
 - day
@@ -42,6 +54,9 @@ suggested_filters:
   kind: boolean
   confirmed: false
   reason: refunded is a boolean flag; decide whether this metric filters on it
+table_role: fact
+table_role_reason: 'payments is fact-shaped: event time (paid_at), 1 outgoing key(s),
+  measures (amount), 467 rows'
 status: draft
 version: 0
 produced_by: deterministic-draft-model prompt v1

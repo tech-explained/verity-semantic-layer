@@ -2,15 +2,27 @@ name: count_customers
 label: Customer Count
 description: 'Draft: count of rows in customers. Certifier must decide the business
   filters (see suggested_filters) before this means anything.'
-synonyms: []
+synonyms:
+- customers
+- how many customers
+- number of customers
+- customer count
 measure:
   agg: count
   expr: customers.id
   filters: []
-confidence: 0.8
+tier: review
+tier_reason: "counting a dimension can be real (how many customers exist) but is rarely\
+  \ the first metric a pilot needs \u2014 customers is dimension-shaped: people-shaped\
+  \ (person PII present), 1 table(s) point at it, 60 rows"
+confidence: 0.556
 evidence:
 - type: schema
   ref: row count pattern on customers (60 rows)
+- type: table_role
+  ref: 'customers is dimension-shaped: people-shaped (person PII present), 1 table(s)
+    point at it, 60 rows'
+time_dimension_type: TIMESTAMP
 time_dimension: customers.created_at
 grains:
 - day
@@ -22,6 +34,9 @@ dimensions_allowed:
 - customer.region
 - customer.segment
 suggested_filters: []
+table_role: dimension
+table_role_reason: 'customers is dimension-shaped: people-shaped (person PII present),
+  1 table(s) point at it, 60 rows'
 status: draft
 version: 0
 produced_by: deterministic-draft-model prompt v1

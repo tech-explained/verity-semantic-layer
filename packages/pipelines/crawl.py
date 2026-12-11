@@ -86,17 +86,112 @@ def _tokens(name):
     return out
 
 
-def _is_pii(col):
+# Sprint 10 (theLook live missed users.latitude/longitude and
+# events.session_id, and session_id was actively *exempted* by the _id
+# suffix guard): precise geo, tracking identifiers, IP variants and
+# user_agent are checked BEFORE the suffix guards, exactly as tax_id
+# already was. Ordinary foreign keys stay non-PII. City/state/country/
+# region stay dimensions — precise coordinates are the PII, not geography.
+_GEO_TOKENS = {"latitude", "longitude", "lat", "lng", "lon", "coordinate",
+               "coordinates", "geolocation", "gps"}
+_TRACKING_TOKENS = {"session", "cookie", "fingerprint", "visitor",
+                    "advertising", "gaid", "idfa", "idfv"}
+_FREE_TEXT = {"notes", "note", "comment", "comments", "bio", "biography",
+              "message", "messages", "description", "remarks", "memo"}
+# What makes a table people-shaped for context rules: person PII itself,
+# not geo/tracking/free-text (an events table with a session id is not a
+# people table, and its `description` is not somebody's bio).
+_PERSON_PII_TOKENS = {"email", "phone", "telephone", "cellphone", "ssn",
+                      "passport", "dob", "birth", "birthday", "username",
+                      "surname", "firstname", "lastname", "fullname", "address"}
+
+
+def _people_shaped(column_names):
+    for name in column_names or []:
+        ordered = _tokens(name)
+        if not ordered or ordered[-1] in _NON_PII_SUFFIXES:
+            continue          # address_id / email_status are not person PII
+        toks = set(ordered)
+        if toks & _PERSON_PII_TOKENS:
+            return True
+        if "name" in toks and toks & {"first", "last", "full", "given", "family",
+                                      "legal", "middle", "maiden"}:
+            return True
+    return False
+
+
+def pii_reason(col, table_columns=None):
+    """Why this column is PII-suspected, or None. Every flag carries its
+    reason into the profile and the draft YAML — a flag a human cannot
+    see the basis for is a flag they will either trust blindly or override
+    blindly. Still name+table-context heuristics, still not content
+    scanning (known-gaps keeps saying so). `table_columns` is the sibling
+    column names, for the context rules: bare `name` and free text are
+    PII on a people-shaped table and ordinary columns elsewhere."""
     toks = _tokens(col)
     if not toks:
-        return False
-    if any(pair in _PII_PHRASES for pair in zip(toks, toks[1:])):
-        return True
+        return None
+    tokset, raw = set(toks), str(col).lower()
+    # --- checked before the _id/_key suffix guards, on purpose
+    if toks[-1] in ("count", "status", "type", "flag", "indicator", "duration"):
+        return None          # session_count / ip_count are analytics, not identifiers
+    if (tokset & _TRACKING_TOKENS
+            and (len(toks) == 1 or "fingerprint" in tokset
+                 or tokset & {"id", "uuid", "guid", "key", "token", "identifier", "hash"})) \
+            or ({"device", "anonymous"} & tokset
+                and tokset & {"id", "uuid", "guid", "identifier", "fingerprint"}):
+        return (f"{col} is a session/device/visitor tracking identifier — "
+                "flagged despite the _id exemption that covers ordinary "
+                "foreign keys; it follows a person across visits")
+    if "ip" in tokset or re.search(r"\bipv[46]\b|_ipv[46]\b", raw) \
+            or ("remote" in tokset and tokset & {"addr", "address", "host"}):
+        return f"{col} is an IP address / remote host — a personal identifier"
+    if ({"user", "agent"} <= tokset) or "useragent" in tokset:
+        return (f"{col} is a user-agent string — fingerprinting material, "
+                "counts only until a human overrides it")
+    pair = next((p for p in zip(toks, toks[1:]) if p in _PII_PHRASES), None)
+    if pair:
+        return f"{col} matches the PII phrase '{' '.join(pair)}'"
     if toks[-1] in _NON_PII_SUFFIXES and not _STRONG_PII.intersection(toks):
-        return False
-    if _PII_TOKENS.intersection(toks):
-        return True
-    return "name" in toks and bool(_PERSON_TOKENS.intersection(toks))
+        return None
+    if tokset & _GEO_TOKENS or ({"geo", "point"} <= tokset) or "geopoint" in tokset:
+        return (f"{col} is a precise geo coordinate — precise location is "
+                "PII (city/state/country stay dimensions); override it at "
+                "edit time if this is a public store/warehouse location")
+    hit = _PII_TOKENS & tokset
+    if hit:
+        return f"{col} carries the PII token '{sorted(hit)[0]}'"
+    if "name" in tokset and _PERSON_TOKENS & tokset:
+        return f"{col} is a person's name ({sorted(_PERSON_TOKENS & tokset)[0]}_name shape)"
+    # --- table context, not column name alone
+    if table_columns and _people_shaped(table_columns):
+        if toks == ["name"]:
+            return (f"bare 'name' on a people-shaped table (person PII such "
+                    "as email/phone/dob is present) — this name is a person, "
+                    "unlike category.name")
+        if tokset & _FREE_TEXT and len(toks) <= 3:
+            return (f"{col} is free text on a people-shaped table — notes "
+                    "and bios about people routinely contain personal "
+                    "details, so it is suspected and counts-only")
+    return None
+
+
+def _is_pii(col, table_columns=None):
+    return pii_reason(col, table_columns) is not None
+
+
+def apply_pii_context(table):
+    """(Re)flag a table's columns with sibling context + reasons. Called
+    before any profiling SQL is built, in every dialect, so a context
+    flag (customer_list.name) is counts-only by construction, not
+    fetched and then regretted."""
+    names = [c["name"] for c in table["columns"]]
+    for c in table["columns"]:
+        reason = pii_reason(c["name"], names)
+        prof = c.setdefault("profile", {})
+        prof["pii_suspected"] = reason is not None
+        prof["pii_reason"] = reason
+    return table
 
 
 # ---------------------------------------------------------------- helpers
@@ -178,8 +273,8 @@ def _profile_table(table, relation_sql, run, include_samples, profile_cap_rows, 
     label = table["qualified_name"]
     cols = table["columns"]
     for col in cols:
-        col["profile"] = {"distinct_count": None, "null_count": None, "null_rate": None,
-                          "pii_suspected": _is_pii(col["name"])}
+        col["profile"] = {"distinct_count": None, "null_count": None, "null_rate": None}
+    apply_pii_context(table)   # sibling context + a reason per flag, before any SQL
     if not cols:
         return
     rc = table["row_count"]

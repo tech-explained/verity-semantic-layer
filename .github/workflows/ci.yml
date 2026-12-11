@@ -54,5 +54,9 @@ jobs:
         run: python3 -m packages.query.test_sprint8
       - name: Hosted trial guards + state sync (live Pagila part skips without VERITY_TRIAL_TEST_DSN)
         run: python3 -m apps.api.test_trial
+      - name: "Sprint 10 draft tiers/roles/PII tests (training-visible shapes; no holdout)"
+        run: python3 -m packages.pipelines.test_sprint10_draft
+      - name: "Sprint 10 derived ratio/phrasing tests (SQLite + offline BigQuery; Postgres half skips without a DSN)"
+        run: python3 -m packages.query.test_sprint10
       - name: Vercel staging assembles clean (no state, no secrets, no demo DB)
         run: python3 infra/vercel/prepare.py --out /tmp/verity-vercel-stage

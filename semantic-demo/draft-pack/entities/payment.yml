@@ -13,6 +13,10 @@ dimensions:
 - name: refunded
   column: payments.refunded
 pii_columns: []
+pii_column_reasons: {}
+table_role: fact
+table_role_reason: 'payments is fact-shaped: event time (paid_at), 1 outgoing key(s),
+  measures (amount), 467 rows'
 evidence:
 - type: schema
   ref: table payments, pk=id, rows=467

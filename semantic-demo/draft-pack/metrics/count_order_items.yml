@@ -2,15 +2,26 @@ name: count_order_items
 label: Order Item Count
 description: 'Draft: count of rows in order_items. Certifier must decide the business
   filters (see suggested_filters) before this means anything.'
-synonyms: []
+synonyms:
+- order items
+- how many order items
+- number of order items
+- order item count
 measure:
   agg: count
   expr: order_items.id
   filters: []
-confidence: 0.8
+tier: recommended
+tier_reason: "row count on a fact table \u2014 order_items is fact-shaped without\
+  \ its own time column: measures (quantity, unit_price) at the grain of order_id,\
+  \ product_id (line-item shape). The certifier still decides status/filter rules"
+confidence: 0.823
 evidence:
 - type: schema
   ref: row count pattern on order_items (1020 rows)
+- type: table_role
+  ref: 'order_items is fact-shaped without its own time column: measures (quantity,
+    unit_price) at the grain of order_id, product_id (line-item shape)'
 time_dimension: null
 grains:
 - day
@@ -25,6 +36,9 @@ dimensions_allowed:
 - product.name
 - product.unit_cost
 suggested_filters: []
+table_role: fact
+table_role_reason: 'order_items is fact-shaped without its own time column: measures
+  (quantity, unit_price) at the grain of order_id, product_id (line-item shape)'
 status: draft
 version: 0
 produced_by: deterministic-draft-model prompt v1

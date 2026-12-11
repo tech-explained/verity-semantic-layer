@@ -8,6 +8,7 @@ import {
   CostPanel, CostRefusal, CostWarnings, ErrorBox, ReviewerField, RowsTable, S, api,
   fmtConfidence, patch, post, useReviewer,
 } from "../../../../../../lib/ui";
+import { DerivedLineage, PiiOverridePanel, TierBadge } from "../../../../../../lib/sprint10";
 
 const OPS = ["in", "not_in", "eq", "neq", "is_null", "is_not_null", "gt", "gte", "lt", "lte"];
 const OP_LABEL: Record<string, string> = {
@@ -86,6 +87,12 @@ export default function ObjectEditor({
   const [decision, setDecision] = useState<any>(null);
   const [decisionErr, setDecisionErr] = useState<any>(null);
   const [busy, setBusy] = useState("");
+  const [acknowledge, setAcknowledge] = useState(false);
+  const [cloneName, setCloneName] = useState("");
+  const [cloneMsg, setCloneMsg] = useState<any>(null);
+  const [cloneErr, setCloneErr] = useState<any>(null);
+  const [reconfirmMsg, setReconfirmMsg] = useState("");
+  const [reconfirmErr, setReconfirmErr] = useState<any>(null);
 
   const obj = data?.object || {};
   const legacyFilters: string[] = (obj.measure?.filters || []).filter((f: any) => typeof f === "string");
@@ -221,11 +228,17 @@ export default function ObjectEditor({
     setDecisionErr(null); setDecision(null);
     if (!reviewer.trim()) { setDecisionErr(new Error("Add your name or email first — the decision is recorded under it.")); return; }
     if (action === "reject" && !reason.trim()) { setDecisionErr(new Error("A rejection needs a reason. It is kept with the draft.")); return; }
+    if (action === "certify" && obj.tier === "probably_not" && !acknowledge) {
+      setDecisionErr(new Error("This draft was demoted as probably not a metric. You can certify it — you are the certifier — but tick the acknowledgement under Decide first, so the audit log shows the warning was seen."));
+      return;
+    }
     setBusy(action);
     try {
       const r = await post(
         `${base}/review-queue/${encodeURIComponent(kind)}/${encodeURIComponent(name)}/${action}`,
-        action === "certify" ? { certifier: reviewer.trim() } : { reviewer: reviewer.trim(), reason: reason.trim() }
+        action === "certify"
+          ? { certifier: reviewer.trim(), acknowledge_warning: acknowledge }
+          : { reviewer: reviewer.trim(), reason: reason.trim() }
       );
       setDecision({ action, ...r });
     } catch (e) {
@@ -267,6 +280,59 @@ export default function ObjectEditor({
         <strong>{fmtConfidence(obj.confidence)}</strong>
         {obj.produced_by ? <> · Drafted by {obj.produced_by}</> : null}
       </p>
+      {obj.tier && (
+        <div style={obj.tier === "probably_not" ? S.warn : S.card}>
+          <TierBadge tier={obj.tier} />{" "}
+          {obj.table_role ? <span style={S.muted}>table role: {String(obj.table_role).replaceAll("_", " ")} · </span> : null}
+          <strong>Why this tier:</strong> {obj.tier_reason || "no reason recorded"}
+          {obj.duplicate_of ? <div style={S.muted}>Probably a duplicate of <code>{obj.duplicate_of}</code>.</div> : null}
+          {obj.tier === "probably_not" && (
+            <div style={{ marginTop: 6 }}>
+              Demoted is not deleted. If the drafter is wrong about your warehouse, certify it —
+              the warning and your acknowledgement stay in the audit log.
+            </div>
+          )}
+        </div>
+      )}
+      {obj.derived && (
+        <section style={S.card}>
+          <h2 style={{ marginTop: 0 }}>Ratio of two certified metrics</h2>
+          <DerivedLineage lineage={data.derived_lineage} />
+          {data.derived_stale_reason ? (
+            <div style={S.warn} role="alert">
+              <strong>Not runnable yet:</strong> {data.derived_stale_reason}
+              <p style={{ margin: "8px 0 0" }}>
+                Certify both parents first if needed, then re-confirm. A proposal stays a
+                draft after re-confirmation; a stale certified ratio is re-certified at a new
+                version under your name. Nothing drifts silently.
+              </p>
+              <button style={{ ...S.button, marginTop: 10 }} disabled={busy === "reconfirm"}
+                onClick={async () => {
+                  setReconfirmErr(null); setReconfirmMsg("");
+                  if (!reviewer.trim()) { setReconfirmErr(new Error("Add your name in the editor below first — re-confirmation is recorded under it.")); return; }
+                  setBusy("reconfirm");
+                  try {
+                    const r = await post(`${base}/derived-metrics/${encodeURIComponent(name)}/reconfirm`,
+                      { by: reviewer.trim() });
+                    setReconfirmMsg(r.note || "Re-confirmed.");
+                    initFrom(await api(objPath));
+                  } catch (e) { setReconfirmErr(e); }
+                  setBusy("");
+                }}>
+                {busy === "reconfirm" ? "Re-confirming…" : "Re-confirm against certified parents"}
+              </button>
+            </div>
+          ) : (
+            <p style={S.muted}>
+              Both parents are certified at the bound versions. Filters and time come from the
+              parents — this ratio carries none of its own. If a parent is re-certified, the
+              ratio goes stale and refuses until you re-confirm it.
+            </p>
+          )}
+          {reconfirmMsg && <p>{reconfirmMsg}</p>}
+          <ErrorBox error={reconfirmErr} title="Re-confirmation blocked" />
+        </section>
+      )}
       <div style={S.card}>
         <h2 style={{ marginTop: 0 }}>Why Verity drafted this</h2>
         <Evidence evidence={obj.evidence} />
@@ -354,6 +420,14 @@ export default function ObjectEditor({
         {isMetric && <CostWarnings warnings={obj.warnings} />}
       </div>
 
+      {kind === "entity" && (
+        <section style={S.card}>
+          <h2 style={{ marginTop: 0 }}>Columns and PII</h2>
+          <PiiOverridePanel wid={wid} entity={name} columns={data.columns || []}
+            onDone={async () => initFrom(await api(objPath))} />
+        </section>
+      )}
+
       <section style={S.card}>
         <h2 style={{ marginTop: 0 }}>Make it mean something</h2>
         <ReviewerField value={reviewer} onChange={setReviewer} />
@@ -417,7 +491,7 @@ export default function ObjectEditor({
           </>
         )}
 
-        {isMetric && (obj.suggested_filters || []).length > 0 && (
+        {isMetric && !obj.derived && (obj.suggested_filters || []).length > 0 && (
           <div style={{ ...S.warn, marginTop: 20 }}>
             <strong>Suggested filters — unconfirmed proposals, not decisions</strong>
             <p style={{ margin: "6px 0" }}>
@@ -443,7 +517,14 @@ export default function ObjectEditor({
           </div>
         )}
 
-        {isMetric && (
+        {isMetric && obj.derived && (
+          <p style={S.muted}>
+            No filter builder here: each parent&apos;s certified filters apply to its own half
+            of the ratio (conditional aggregation). To change what counts, edit and re-certify
+            a parent, then re-confirm this ratio.
+          </p>
+        )}
+        {isMetric && !obj.derived && (
           <div style={{ marginTop: 20 }}>
             <span style={S.label}>Business filters — structured, validated, never free-form SQL</span>
             <p style={S.muted}>
@@ -600,6 +681,7 @@ export default function ObjectEditor({
                 {preview.row_count !== undefined ? ` ${preview.row_count} row(s).` : ""}
                 {preview.note ? ` ${preview.note}` : ""}</p>
               <CostWarnings warnings={preview.warnings} />
+              {preview.derived_lineage && <DerivedLineage lineage={preview.derived_lineage} />}
               <RowsTable rows={preview.rows || []} />
               <CostPanel cost={preview.cost} title="What this preview cost" />
               {preview.sql && <><strong>SQL that ran</strong><pre style={S.sql}>{preview.sql}</pre></>}
@@ -629,6 +711,9 @@ export default function ObjectEditor({
                 reason; it cannot answer questions.
               </p>
             )}
+            {(decision.warnings || []).map((w: string, i: number) => (
+              <div key={i} style={S.warn}>{w}</div>
+            ))}
             <p><a href={`/workspaces/${encodeURIComponent(wid)}`}>Back to the review queue and Ask →</a></p>
           </div>
         ) : (
@@ -637,6 +722,17 @@ export default function ObjectEditor({
               <div style={S.warn}>
                 Unsaved edits ({relevant.join(", ")}). Save — and for a metric, preview — before
                 certifying, so the certified version is the one you actually reviewed.
+              </div>
+            )}
+            {obj.tier === "probably_not" && (
+              <div style={S.warn} role="alert">
+                <strong>Warning at certify time:</strong> {obj.tier_reason}
+                <label style={{ display: "block", marginTop: 8, fontSize: 14 }}>
+                  <input type="checkbox" checked={acknowledge}
+                    onChange={(e) => setAcknowledge(e.target.checked)} />{" "}
+                  I have read the demotion reason and this is a real metric in my warehouse.
+                  Record my acknowledgement in the audit log.
+                </label>
               </div>
             )}
             <div style={{ display: "flex", gap: 12, marginTop: 12, flexWrap: "wrap" }}>
@@ -655,6 +751,41 @@ export default function ObjectEditor({
             </div>
             <ErrorBox error={decisionErr} title="Decision blocked" />
           </>
+        )}
+        {isMetric && !obj.derived && (
+          <div style={{ marginTop: 18, borderTop: "1px solid #ddd", paddingTop: 10 }}>
+            <strong>Clone as a new draft</strong>
+            <p style={S.muted}>
+              The completed-vs-all move: clone this metric, give the clone different filters,
+              certify both, then build the ratio. No certification carries over to the clone.
+            </p>
+            <div style={{ display: "flex", gap: 8 }}>
+              <input style={{ ...S.input, width: 300 }} value={cloneName} aria-label="Clone name"
+                onChange={(e) => setCloneName(e.target.value)}
+                placeholder="completed_orders" />
+              <button style={S.buttonPlain} disabled={busy === "clone" || !cloneName.trim()}
+                onClick={async () => {
+                  setCloneErr(null); setCloneMsg(null);
+                  if (!reviewer.trim()) { setCloneErr(new Error("Add your name above first — the clone records who made it.")); return; }
+                  setBusy("clone");
+                  try {
+                    setCloneMsg(await post(`${objPath}/clone`,
+                      { name: cloneName.trim(), created_by: reviewer.trim() }));
+                  } catch (e) { setCloneErr(e); }
+                  setBusy("");
+                }}>
+                {busy === "clone" ? "Cloning…" : "Clone draft"}
+              </button>
+            </div>
+            {cloneMsg && (
+              <p>Draft clone created:{" "}
+                <a href={`/workspaces/${encodeURIComponent(wid)}/objects/metric/${encodeURIComponent(cloneMsg.object?.name || "")}`}>
+                  {cloneMsg.object?.name} — edit its filters →
+                </a>
+              </p>
+            )}
+            <ErrorBox error={cloneErr} title="Clone blocked" />
+          </div>
         )}
       </section>
     </main>
