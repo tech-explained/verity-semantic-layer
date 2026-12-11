@@ -13,8 +13,11 @@ def crawl_bigquery(client, project, dataset):
         for f in table.schema:
             cols.append({"name": f.name, "type": f.field_type, "nullable": f.mode != "REQUIRED",
                          "primary_key": False, "foreign_key": None})
-        tables.append({"name": table.table_id, "row_count": table.num_rows, "columns": cols})
-    return {"dialect": "bigquery", "project": project, "dataset": dataset, "tables": tables}
+        tables.append({"name": table.table_id, "schema": dataset,
+                           "qualified_name": f"{dataset}.{table.table_id}", "kind": "table",
+                           "is_partition": False, "row_count": table.num_rows,
+                           "row_count_approx": False, "columns": cols})
+    return {"dialect": "bigquery", "project": project, "dataset": dataset, "schemas": [dataset], "crawl_notes": ["BigQuery crawl is fake-client verified only; no profiling caps/timeouts applied yet"], "tables": tables}
 
 def profile_bigquery(client, graph):
     """One query job per column: distinct count, null count, min, max (BQ MIN/MAX work on strings too)."""

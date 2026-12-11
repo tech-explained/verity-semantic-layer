@@ -1,5 +1,1 @@
-{
-  "name": "verity-web", "private": true, "scripts": {"dev": "next dev", "build": "next build"},
-  "dependencies": {"next": "^14.2.0", "react": "^18.3.0", "react-dom": "^18.3.0", "recharts": "^2.12.0"},
-  "devDependencies": {"typescript": "^5.4.0", "tailwindcss": "^3.4.0"}
-}
+{"dependencies":{"next":"^14.2.0","react":"^18.3.0","react-dom":"^18.3.0"},"devDependencies":{"@types/node":"^20.12.0","@types/react":"^18.3.0","@types/react-dom":"^18.3.0","typescript":"^5.4.0"},"name":"verity-web","private":true,"scripts":{"build":"next build","dev":"next dev","start":"next start"}}

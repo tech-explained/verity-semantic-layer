@@ -3,13 +3,17 @@ label: Payment
 description: Drafted from table payments (467 rows). Needs SME description.
 table: payments
 primary_key: payments.id
+kind: table
 status: draft
 version: 0
 confidence: 0.9
 dimensions:
 - name: status
   column: payments.status
+- name: refunded
+  column: payments.refunded
+pii_columns: []
 evidence:
 - type: schema
-  ref: table payments, pk=id
-produced_by: openai:gpt-4o-mini prompt v1
+  ref: table payments, pk=id, rows=467
+produced_by: deterministic-draft-model prompt v1

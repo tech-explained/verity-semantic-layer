@@ -4,7 +4,7 @@ certification (governance holds in workspaces too)."""
 import pathlib, sqlite3, sys
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
-from packages.query.build_demo_db import build as build_demo_db
+from packages.demo.build_demo_db import build as build_demo_db
 from packages.connectors.workspaces import create_workspace, get_workspace, WS_ROOT
 from packages.semantic.certify import certify
 from packages.query.semantic import load_pack

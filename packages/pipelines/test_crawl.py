@@ -3,7 +3,7 @@ import pathlib, sqlite3, sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))
 from packages.pipelines.crawl import crawl_connection
 from packages.query.ask import DB
-from packages.query.build_demo_db import build
+from packages.demo.build_demo_db import build
 if not DB.exists(): build()
 con = sqlite3.connect(DB)
 g = crawl_connection(con, "sqlite", include_samples=True)

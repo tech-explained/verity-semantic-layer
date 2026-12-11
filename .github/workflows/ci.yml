@@ -19,7 +19,7 @@ jobs:
       - name: Validate semantic pack
         run: python3 packages/semantic/validate.py semantic-demo/pack
       - name: Build demo DB
-        run: python3 packages/query/build_demo_db.py
+        run: python3 packages/demo/build_demo_db.py
       - name: Golden-set eval (release gate)
         run: python3 -m packages.evals.run_eval
       - name: Ask-path tests
@@ -38,3 +38,13 @@ jobs:
         run: python3 -m packages.evals.pilot_e2e
       - name: API smoke test
         run: python3 -m packages.query.test_api
+      - name: "G1 de-demo gate: no demo identifiers in the product query path"
+        run: |
+          if grep -rnE "net_revenue|gross_revenue|refund_amount|refund_rate|total_orders|units_sold|active_customers|new_customers|gross_margin|average_order_value|customer\.region|customer\.segment|product\.category|2025, 11, 27|2025-11-27|order_items|payments\." packages/query/*.py | grep -v "packages/query/test_"; then
+            echo "G1 FAILED: demo identifiers in packages/query/ (outside tests)"; exit 1
+          fi
+          echo "G1 PASSED: query path knows no warehouse"
+      - name: Crawl safety tests (Sprint 8; Postgres part skips without a DSN)
+        run: python3 -m packages.pipelines.test_crawl_safety
+      - name: Sprint 8 unseen-warehouse API tests
+        run: python3 -m packages.query.test_sprint8

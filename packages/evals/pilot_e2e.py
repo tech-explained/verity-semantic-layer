@@ -8,8 +8,9 @@ from packages.pipelines.crawl import crawl_connection
 from packages.pipelines.draft import run_draft
 from packages.semantic.certify import review_queue, certify
 from packages.query.semantic import load_pack
-from packages.query.ask import ask, DB
-from packages.query.build_demo_db import build
+from packages.query.ask import DB
+from packages.demo import demo_ask as ask
+from packages.demo.build_demo_db import build
 if not DB.exists(): build()
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 tmp = pathlib.Path(tempfile.mkdtemp())
@@ -26,5 +27,5 @@ assert "sum_payments_amount" in pack["metrics"] and len(pack["metrics"]) == 11
 r = ask("What was net revenue?", pack=pack)
 assert r["status"] == "answer" and abs(r["rows"][0]["net_revenue"] - 623443.01) < 0.01, r["answer"]
 print("PILOT E2E PASSED: crawl -> draft (5/4/8) -> queue (17) -> certified sum_payments_amount v1 -> governed answer on pilot pack: $623,443.01")
-print("Note: newly certified draft metrics are listed/governed immediately; SQL compilation for brand-new")
-print("metric shapes beyond the Sprint 1 registry is the first post-MVP item (see docs/known-gaps.md).")
+print("Note: single-table certified metrics compile generically from YAML (Sprint 7-8); derived/")
+print("multi-metric shapes still refuse in workspaces (see docs/known-gaps.md).")

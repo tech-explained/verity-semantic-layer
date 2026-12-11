@@ -1,23 +1,47 @@
 name: count_payments
 label: Payment Count
-description: 'Draft: count of rows in payments. Certifier must add business filters
-  (e.g. status) before this means anything.'
+description: 'Draft: count of rows in payments. Certifier must decide the business
+  filters (see suggested_filters) before this means anything.'
 synonyms: []
 measure:
   agg: count
   expr: payments.id
   filters: []
+confidence: 0.8
+evidence:
+- type: schema
+  ref: row count pattern on payments (467 rows)
 time_dimension: payments.paid_at
 grains:
 - day
 - week
 - month
 - quarter
-dimensions_allowed: []
+- year
+dimensions_allowed:
+- order.status
+- payment.refunded
+- payment.status
+suggested_filters:
+- column: payments.status
+  op: in
+  values: []
+  observed_values:
+  - failed
+  - succeeded
+  kind: enum
+  confirmed: false
+  reason: status is a status-like enum with 2 observed values; pick the ones this
+    metric should count
+- column: payments.refunded
+  op: eq
+  values: []
+  observed_values:
+  - 0
+  - 1
+  kind: boolean
+  confirmed: false
+  reason: refunded is a boolean flag; decide whether this metric filters on it
 status: draft
 version: 0
-confidence: 0.8
-evidence:
-- type: schema
-  ref: row count pattern on payments (467 rows)
-produced_by: openai:gpt-4o-mini prompt v1
+produced_by: deterministic-draft-model prompt v1

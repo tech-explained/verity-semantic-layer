@@ -8,8 +8,9 @@ Usage: python3 -m packages.evals.run_eval"""
 import json, pathlib, sqlite3, sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))
 from packages.query.plan import plan as make_plan
-from packages.query.ask import ask, DB
-from packages.query.build_demo_db import build
+from packages.query.ask import DB
+from packages.demo import demo_ask as ask
+from packages.demo.build_demo_db import build
 
 HERE = pathlib.Path(__file__).parent
 if not DB.exists(): build()

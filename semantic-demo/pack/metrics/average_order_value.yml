@@ -1,21 +1,29 @@
 name: average_order_value
 label: Average Order Value
 description: Net revenue divided by completed orders.
-synonyms: [aov]
+synonyms:
+- aov
 measure:
   agg: derived
   expr: net_revenue / total_orders
-  filters:
-    []
+  filters: []
 time_dimension: orders.ordered_at
-grains: [day, week, month, quarter]
-dimensions_allowed: [customer.region, customer.segment, product.category]
+grains:
+- day
+- week
+- month
+- quarter
+dimensions_allowed:
+- customer.region
+- customer.segment
+- product.category
 owner: data-lead@example.com
 status: certified
 version: 1
 confidence: 0.86
 evidence:
-  - type: schema
-    ref: "demo warehouse schema.sql"
-  - type: document
-    ref: "mvp-spec-architecture.md §7.1 example pattern"
+- type: schema
+  ref: demo warehouse schema.sql
+- type: document
+  ref: "mvp-spec-architecture.md \xA77.1 example pattern"
+format: money

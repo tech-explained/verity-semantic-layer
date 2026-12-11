@@ -10,7 +10,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from packages.query.semantic import load_pack
-from packages.query.ask import ask as governed_ask, DB as DEMO_DB
+from packages.query.ask import ask as governed_ask, DB as DEMO_DB, execute_readonly, jsonable
+from packages.demo import demo_ask
 from packages.semantic.certify import review_queue, edit_draft, certify, reject
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -18,8 +19,8 @@ CERT_PACK = ROOT / "semantic-demo" / "pack"
 DRAFT_PACK = ROOT / "semantic-demo" / "draft-pack"
 API_KEY = os.environ.get("VERITY_API_KEY")
 
-app = FastAPI(title="Verity API", version="1.0.0")
-app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:3000"], allow_methods=["*"], allow_headers=["*"])
+app = FastAPI(title="Verity API", version="1.1.0")
+app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:3000", "http://127.0.0.1:3000", "http://localhost:3001", "http://127.0.0.1:3001"], allow_methods=["*"], allow_headers=["*"])
 
 @app.middleware("http")
 async def api_key_guard(request: Request, call_next):
@@ -54,7 +55,7 @@ class FlagRequest(BaseModel):
     user: str = "unknown"
 
 @app.get("/health")
-def health(): return {"status": "ok", "product": "Verity", "version": "1.0.0", "sprints": "0-6 complete"}
+def health(): return {"status": "ok", "product": "Verity", "version": "1.1.0", "sprints": "0-8 complete"}
 
 @app.get("/v1/metrics")
 def metrics():
@@ -67,7 +68,7 @@ def metrics():
 def ask(req: AskRequest):
     if len(req.question) > 500:
         raise HTTPException(413, "question too long (max 500 chars)")
-    return governed_ask(req.question)
+    return demo_ask(req.question)  # demo pack only; workspaces use the generic path
 
 @app.post("/v1/queries/{query_id}/flag")
 def flag(query_id: str, req: FlagRequest):
@@ -116,7 +117,7 @@ def drafts_run():
     from packages.pipelines.crawl import crawl_connection
     from packages.pipelines.draft import run_draft
     from packages.pipelines.llm import get_client
-    from packages.query.build_demo_db import build
+    from packages.demo.build_demo_db import build
     if not DEMO_DB.exists(): build()
     con = sqlite3.connect(DEMO_DB); graph = crawl_connection(con, "sqlite", include_samples=True); con.close()
     report = run_draft(graph, DRAFT_PACK, llm_client=get_client())
@@ -127,7 +128,7 @@ def drafts_run():
 def crawl_demo():
     import sqlite3
     from packages.pipelines.crawl import crawl_connection
-    from packages.query.build_demo_db import build
+    from packages.demo.build_demo_db import build
     if not DEMO_DB.exists(): build()
     con = sqlite3.connect(DEMO_DB); graph = crawl_connection(con, "sqlite"); con.close()
     out = DEMO_DB.parent / "schema_graph.json"
@@ -145,6 +146,7 @@ class ConnectionIn(BaseModel):
     dsn: str | None = None         # postgres
     path: str | None = None        # sqlite
     include_samples: bool = False
+    schemas: list[str] | None = None   # postgres schema allowlist; default non-system
 
 @app.post("/v1/connections")
 def create_connection(body: ConnectionIn):
@@ -152,7 +154,7 @@ def create_connection(body: ConnectionIn):
     spec = {"type": body.type, "dsn": body.dsn, "path": body.path}
     spec = {k: v for k, v in spec.items() if v is not None}
     try:
-        ws = create_workspace(body.name, spec, body.include_samples)
+        ws = create_workspace(body.name, spec, body.include_samples, schemas=body.schemas)
     except Exception as e:
         raise HTTPException(400, f"connection failed: {type(e).__name__}: {e}")
     safe = {**ws, "connection": {**ws["connection"], "dsn": "***" if ws["connection"].get("dsn") else None}}
@@ -200,5 +202,58 @@ def ws_metrics(wid: str):
 def ws_ask(wid: str, body: AskRequest):
     meta, ws = _ws(wid)
     pack = load_pack(ws / "pack")
-    result = governed_ask(body.question, pack=pack, conn_spec=meta["connection"])
-    return result
+    if len(body.question) > 500:
+        raise HTTPException(413, "question too long (max 500 chars)")
+    return governed_ask(body.question, pack=pack, conn_spec=meta["connection"],
+                        audit_path=ws / "audit_log.jsonl")
+
+
+# ---- Sprint 8: workspace object detail / edit / preview ----
+class PreviewRequest(BaseModel):
+    dimension: str | None = None
+
+@app.get("/v1/workspaces/{wid}/objects/{kind}/{name}")
+def ws_object(wid: str, kind: str, name: str):
+    from packages.semantic.workspace_edit import object_detail
+    meta, ws = _ws(wid)
+    return object_detail(ws, kind, name)
+
+@app.patch("/v1/workspaces/{wid}/objects/{kind}/{name}")
+def ws_patch_object(wid: str, kind: str, name: str, req: EditRequest):
+    """Edit a draft, validated against the profiled schema. Structured filters
+    only — free-form SQL is rejected with the reason."""
+    from packages.semantic.workspace_edit import edit_workspace_object
+    meta, ws = _ws(wid)
+    return edit_workspace_object(ws, kind, name, req.updates, editor=req.editor)
+
+@app.post("/v1/workspaces/{wid}/objects/metric/{name}/preview")
+def ws_preview_metric(wid: str, name: str, body: PreviewRequest):
+    """Preview before certify: compile the draft exactly as edited and run it
+    read-only with a timeout. This certifies nothing and makes nothing askable —
+    it exists so nobody has to certify blind."""
+    from packages.semantic.certify import get_draft_object
+    from packages.query.generic_compile import compile_metric
+    meta, ws = _ws(wid)
+    draft = get_draft_object(ws / "draft-pack", "metric", name)
+    pack = load_pack(ws / "pack")
+    if body.dimension and "." in body.dimension:
+        ent_name = body.dimension.rsplit(".", 1)[0]
+        if ent_name not in pack["entities"]:
+            # preview may look at a draft entity's dimension; asking may not
+            try:
+                pack["entities"][ent_name] = get_draft_object(ws / "draft-pack", "entity", ent_name)
+            except KeyError:
+                pass
+            import yaml as _yaml
+            joins_doc = _yaml.safe_load((ws / "draft-pack" / "joins" / "joins.yml").read_text()) or {}
+            known = {j["name"] for j in pack["joins"]}
+            pack["joins"] = pack["joins"] + [j for j in joins_doc.get("joins", []) if j["name"] not in known]
+    dialect = "postgres" if meta["connection"].get("type") == "postgres" else "sqlite"
+    sql = compile_metric(name, draft, pack, dimension=body.dimension, dialect=dialect)
+    try:
+        cols, fetched, truncated = execute_readonly(sql, meta["connection"], timeout_s=10, row_cap=200)
+    except Exception as e:
+        raise HTTPException(422, f"preview execution failed ({type(e).__name__}: {e}); SQL was: {sql}")
+    rows = [{k: jsonable(v) for k, v in zip(cols, r)} for r in fetched[:200]]
+    return {"sql": sql, "rows": rows, "row_count": len(rows), "truncated": truncated,
+            "note": "draft preview, read-only — not certified, not askable until you certify it"}

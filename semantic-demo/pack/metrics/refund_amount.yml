@@ -1,22 +1,33 @@
 name: refund_amount
 label: Refund Amount
 description: Total amount of succeeded payments later refunded.
-synonyms: [refunds]
+synonyms:
+- refunds
 measure:
   agg: sum
   expr: payments.amount
   filters:
-    - payments.status = 'succeeded'
-    - payments.refunded = true
+  - payments.status = 'succeeded'
+  - payments.refunded = true
 time_dimension: payments.paid_at
-grains: [day, week, month, quarter]
-dimensions_allowed: [customer.region, customer.segment, product.category]
+grains:
+- day
+- week
+- month
+- quarter
+dimensions_allowed:
+- customer.region
+- customer.segment
+- product.category
 owner: data-lead@example.com
 status: certified
 version: 1
 confidence: 0.91
 evidence:
-  - type: schema
-    ref: "demo warehouse schema.sql"
-  - type: document
-    ref: "mvp-spec-architecture.md §7.1 example pattern"
+- type: schema
+  ref: demo warehouse schema.sql
+- type: document
+  ref: "mvp-spec-architecture.md \xA77.1 example pattern"
+format: money
+fanout_dimensions:
+- product.category

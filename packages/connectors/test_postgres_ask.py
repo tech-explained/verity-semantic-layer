@@ -8,7 +8,7 @@ DSN = os.environ.get("VERITY_TEST_PG_DSN")
 if not DSN:
     print("SKIP: VERITY_TEST_PG_DSN not set"); raise SystemExit(0)
 import psycopg
-from packages.query.ask import ask
+from packages.demo import demo_ask as ask
 con = psycopg.connect(DSN)
 with con.cursor() as cur:
     cur.execute("SELECT COALESCE(SUM(amount),0) FROM payments WHERE status='succeeded' AND refunded=FALSE")

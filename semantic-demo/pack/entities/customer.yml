@@ -7,9 +7,13 @@ status: certified
 version: 1
 owner: data-lead@example.com
 dimensions:
-  - name: segment
-    column: customers.segment
-  - name: region
-    column: customers.region
-  - name: created_at
-    column: customers.created_at
+- name: segment
+  column: customers.segment
+- name: region
+  column: customers.region
+- name: created_at
+  column: customers.created_at
+pii_columns:
+- customers.email
+- customers.first_name
+- customers.last_name

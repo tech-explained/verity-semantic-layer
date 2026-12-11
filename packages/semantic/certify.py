@@ -56,32 +56,38 @@ def review_queue(draft_pack, certified_pack):
 def edit_draft(draft_pack, kind, name, updates, editor="unknown"):
     path, obj, idx = _find(draft_pack, kind, name)
     if obj is None: raise KeyError(f"{kind} {name} not found in draft pack")
-    allowed = {"label", "description", "synonyms", "dimensions_allowed"}
+    allowed = {"label", "description", "synonyms", "dimensions_allowed",
+               "ambiguous_phrases", "format", "time_dimension", "fanout_dimensions"}
     if kind == "metric": allowed |= {"measure"}
     bad = set(updates) - allowed
     if bad: raise ValueError(f"fields not editable on a draft: {sorted(bad)} (formulas change via 'measure' only, names never)")
     if kind == "join":
-        obj[idx].update(updates); _dump(path, obj)
+        obj["joins"][idx].update(updates); _dump(path, obj)
     else:
         obj.update(updates); _dump(path, obj)
     return {"kind": kind, "name": name, "edited_by": editor, "fields": sorted(updates)}
 
-def _known_tables_and_dims(certified_pack):
+def _known_tables_and_dims(certified_pack, draft_pack=None):
+    """Tables/dimensions known to this workspace (certified or drafted). A metric
+    may be certified before every entity it can group by; the query path still
+    refuses a dimension whose entity is not certified. Sprint 8: the hard-coded
+    demo dimensions that used to live here are gone."""
     tables, dims = set(), set()
-    for f in (pathlib.Path(certified_pack) / "entities").glob("*.yml"):
-        e = _load(f); tables.add(e.get("table"))
-        for d in e.get("dimensions", []) or []: dims.add(f"{e['name']}.{d['name']}")
-    dims |= {"customer.region", "customer.segment", "product.category"}
+    for pack in (certified_pack, draft_pack):
+        if not pack: continue
+        for f in (pathlib.Path(pack) / "entities").glob("*.yml"):
+            e = _load(f); tables.add(e.get("table"))
+            for d in e.get("dimensions", []) or []: dims.add(f"{e['name']}.{d['name']}")
     return tables, dims
 
-def _validate_for_certify(obj, kind, certified_pack):
+def _validate_for_certify(obj, kind, certified_pack, draft_pack=None):
     errors = []
-    tables, dims = _known_tables_and_dims(certified_pack)
+    tables, dims = _known_tables_and_dims(certified_pack, draft_pack)
     if kind == "metric":
         td = obj.get("time_dimension") or ""
-        if td and td.split(".")[0] not in tables: errors.append(f"time_dimension {td} does not resolve to a certified entity table")
+        if td and td.rsplit(".", 1)[0] not in tables: errors.append(f"time_dimension {td} does not resolve to a known entity table")
         for d in obj.get("dimensions_allowed", []) or []:
-            if d not in dims: errors.append(f"dimension {d} is not a known certified dimension")
+            if d not in dims: errors.append(f"dimension {d} is not a known dimension in this workspace")
         if not obj.get("description"): errors.append("description is required for certification")
     if kind == "entity" and not obj.get("table"): errors.append("entity must name its table")
     return errors
@@ -89,28 +95,35 @@ def _validate_for_certify(obj, kind, certified_pack):
 def certify(draft_pack, certified_pack, kind, name, certifier):
     path, obj, idx = _find(draft_pack, kind, name)
     if obj is None: raise KeyError(f"{kind} {name} not found in draft pack")
-    target_obj = obj[idx] if kind == "join" else obj
+    target_obj = obj["joins"][idx] if kind == "join" else obj  # _find returns the joins doc
     if target_obj.get("status") == "rejected": raise ValueError("rejected objects cannot be certified; re-draft instead")
-    errors = _validate_for_certify(target_obj, kind, certified_pack)
+    errors = _validate_for_certify(target_obj, kind, certified_pack, draft_pack)
     if errors: raise ValueError("certification blocked: " + "; ".join(errors))
     new_obj = dict(target_obj)
     # previous certified version?
     cpath, cobj, cidx = _find(certified_pack, kind, name)
     prev_version = 0
     if cobj is not None:
-        prev = cobj[cidx] if kind == "join" else cobj
+        prev = cobj["joins"][cidx] if kind == "join" else cobj
         prev_version = prev.get("version", 0)
         hist = pathlib.Path(certified_pack) / "history" / KINDS[kind] / name
         hist.mkdir(parents=True, exist_ok=True)
         _dump(hist / f"v{prev_version}.yml", prev)
     new_obj.update({"status": "certified", "version": prev_version + 1, "certified_by": certifier, "certified_at": _now()})
     if kind == "join":
-        if cobj is None:
-            doc = {"joins": [new_obj]}; _dump(pathlib.Path(certified_pack) / "joins" / "joins.yml", doc)
+        joins_path = pathlib.Path(certified_pack) / "joins" / "joins.yml"
+        doc = _load(joins_path) if joins_path.exists() else {"joins": []}
+        doc = doc or {"joins": []}
+        existing = doc.get("joins") or []
+        for i, j in enumerate(existing):
+            if j["name"] == name:
+                existing[i] = new_obj; break
         else:
-            cobj[cidx] = new_obj; _dump(cpath, cobj)
+            existing.append(new_obj)
+        doc["joins"] = existing
+        _dump(joins_path, doc)
         target_obj["status"] = "certified"
-        obj[idx] = target_obj; _dump(path, obj)
+        obj["joins"][idx] = target_obj; _dump(path, obj)
     else:
         _dump(pathlib.Path(certified_pack) / KINDS[kind] / f"{name}.yml", new_obj)
         target_obj["status"] = "certified"; _dump(path, target_obj)
@@ -120,8 +133,13 @@ def certify(draft_pack, certified_pack, kind, name, certifier):
 def reject(draft_pack, certified_pack, kind, name, reviewer, reason):
     path, obj, idx = _find(draft_pack, kind, name)
     if obj is None: raise KeyError(f"{kind} {name} not found in draft pack")
-    target = obj[idx] if kind == "join" else obj
+    target = obj["joins"][idx] if kind == "join" else obj
     target.update({"status": "rejected", "rejected_by": reviewer, "rejection_reason": reason})
-    if kind == "join": obj[idx] = target
+    if kind == "join": obj["joins"][idx] = target
     _dump(path, obj)
     return _log(certified_pack, {"action": "reject", "kind": kind, "name": name, "by": reviewer, "reason": reason})
+
+def get_draft_object(draft_pack, kind, name):
+    path, obj, idx = _find(draft_pack, kind, name)
+    if obj is None: raise KeyError(f"{kind} {name} not found in draft pack")
+    return obj["joins"][idx] if kind == "join" else obj

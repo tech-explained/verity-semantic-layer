@@ -1,11 +1,10 @@
-"""Deterministic plan validation (spec §7.3 step 3). Runs AFTER planning, BEFORE compile.
-A plan that fails here is refused with a reason — never repaired by guessing."""
+"""Deterministic plan validation (spec §7.3 step 3). Runs AFTER planning, BEFORE
+compile. A plan that fails here is refused with a reason — never repaired by
+guessing. Sprint 8: every rule reads the certified pack (dimensions_allowed,
+fanout_dimensions recorded by the certifier, time_dimension); no warehouse is
+known to this file."""
 from .semantic import load_pack
-
-FANOUT = {  # grouping a payments-amount metric by category would multiply amounts across order items
-    ("net_revenue", "product.category"), ("gross_revenue", "product.category"),
-    ("refund_amount", "product.category"), ("active_customers", "product.category"),
-}
+from .plan import GRAINS
 
 def validate(p, pack=None):
     pack = pack or load_pack()
@@ -17,12 +16,16 @@ def validate(p, pack=None):
         if not m:
             errors.append(f"{name} is not certified"); continue
         for d in p.dimensions:
-            if d == "month": continue
-            if d not in m.get("dimensions_allowed", []):
+            if d in GRAINS:
+                if not m.get("time_dimension"):
+                    errors.append(f"{name} has no certified time dimension to group by {d}")
+                continue
+            if d in (m.get("fanout_dimensions") or []):
+                errors.append(f"fan-out risk: {name} by {d} would double-count across a "
+                              f"one-to-many join. Refused by the governance rule recorded "
+                              f"on the certified definition.")
+            elif d not in (m.get("dimensions_allowed") or []):
                 errors.append(f"{d} is not an allowed dimension for {name}")
-            if (name, d) in FANOUT:
-                errors.append(f"fan-out risk: {name} by {d} would double-count (payments join order_items). Refused by governance rule.")
-    families = set()
-    for name in p.metrics:
-        families.add("derived" if pack["metrics"][name]["measure"]["agg"] == "derived" else name)
+            elif d.rsplit(".", 1)[0] not in pack["entities"]:
+                errors.append(f"dimension entity for {d} is not certified")
     return errors

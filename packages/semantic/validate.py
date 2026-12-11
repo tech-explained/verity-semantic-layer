@@ -14,18 +14,16 @@ tables = {d.get("table") for d in entities.values()}
 valid_dims = set()
 for ename, d in entities.items():
     for dim in d.get("dimensions", []) or []: valid_dims.add(f"{ename}.{dim['name']}")
-# dimensions implied by entity columns used in the demo pack
-valid_dims |= {"customer.region","customer.segment","product.category"}
 metrics = []
 for f in sorted((pack/"metrics").glob("*.yml")):
     m = yaml.safe_load(f.read_text()); metrics.append(m)
     if m.get("status") != "certified": errors.append(f"{m['name']}: status is {m.get('status')}, expected certified for demo pack")
     td = m.get("time_dimension","")
-    if "." not in td or td.split(".")[0] not in tables: errors.append(f"{m['name']}: time_dimension {td} does not resolve to a known table")
+    if "." not in td or td.rsplit(".",1)[0] not in tables: errors.append(f"{m['name']}: time_dimension {td} does not resolve to a known table")
     for dim in m.get("dimensions_allowed", []):
         if dim not in valid_dims: errors.append(f"{m['name']}: dimension {dim} unknown")
     for flt in (m["measure"].get("filters") or []):
-        if isinstance(flt, str) and "." in flt and flt.split(".")[0] not in tables and not flt.startswith("[]"):
+        if isinstance(flt, str) and "." in flt and flt.split(" ")[0].rsplit(".",1)[0] not in tables and not flt.startswith("[]"):
             errors.append(f"{m['name']}: filter references unknown table: {flt}")
 for j in joins_doc.get("joins", []):
     if j.get("fanout_risk") not in ("none","possible","known"): errors.append(f"join {j['name']}: bad fanout_risk")

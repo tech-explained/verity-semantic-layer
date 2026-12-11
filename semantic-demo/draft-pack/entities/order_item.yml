@@ -3,11 +3,15 @@ label: Order Item
 description: Drafted from table order_items (1020 rows). Needs SME description.
 table: order_items
 primary_key: order_items.id
+kind: table
 status: draft
 version: 0
 confidence: 0.9
-dimensions: []
+dimensions:
+- name: quantity
+  column: order_items.quantity
+pii_columns: []
 evidence:
 - type: schema
-  ref: table order_items, pk=id
-produced_by: openai:gpt-4o-mini prompt v1
+  ref: table order_items, pk=id, rows=1020
+produced_by: deterministic-draft-model prompt v1

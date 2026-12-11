@@ -1,94 +1,110 @@
-"""Registry compiler (spec §7.3 step 4): QueryPlan -> SQL for the demo pack's metric
-shapes, in SQLite or Postgres dialect (Sprint 7). The plan is the contract; the dialect
-only changes month formatting and boolean literals. Metrics outside this registry are
-handled by generic_compile.py, which builds SQL from the certified YAML itself."""
+"""Shared SQL compilation helpers (Sprint 8). Generic only: identifier quoting,
+time ranges, time grains, and rendering of *structured* certified filters.
+
+A structured filter is {"column": "schema.table.col", "op": ..., "values": [...]}
+— validated against the profiled schema at edit time, rendered here with quoted
+identifiers and escaped literals. Legacy string filters in hand-authored certified
+YAML still pass through (they are human-certified definitions, not user input);
+the edit API refuses to create new ones. Nothing in a question ever reaches SQL.
+"""
+import re
+
+def quote_ident(ident):
+    """Quote a possibly schema-qualified identifier, part by part."""
+    return ".".join('"' + part.replace('"', '""') + '"' for part in str(ident).split("."))
+
 def _where(conds):
     return (" WHERE " + " AND ".join(conds)) if conds else ""
 
 def _time(cond_col, tr):
     if not tr: return []
-    return [f"{cond_col} >= '{tr['start']}'", f"{cond_col} < '{tr['end']}'"]
+    c = quote_ident(cond_col)
+    return [f"{c} >= '{tr['start']}'", f"{c} < '{tr['end']}'"]
 
+def grain_expr(grain, time_col, dialect="sqlite"):
+    c = quote_ident(time_col)
+    if dialect == "postgres":
+        fmt = {"month": "YYYY-MM", "quarter": 'YYYY-"Q"Q', "year": "YYYY",
+               "day": "YYYY-MM-DD", "week": 'IYYY-"W"IW'}[grain]
+        return f"to_char(date_trunc('{grain}', {c}), '{fmt}')"
+    if grain == "month": return f"strftime('%Y-%m', {c})"
+    if grain == "year": return f"strftime('%Y', {c})"
+    if grain == "day": return f"date({c})"
+    if grain == "week": return f"strftime('%Y-W%W', {c})"
+    if grain == "quarter":
+        return f"strftime('%Y', {c}) || '-Q' || ((CAST(strftime('%m', {c}) AS INTEGER) - 1) / 3 + 1)"
+    raise ValueError(f"unsupported grain {grain}")
+
+# Back-compat name for compilers that only ever group time by grain here.
 def _group_expr(dim, time_col, dialect="sqlite"):
-    if dim == "month":
-        if dialect == "postgres": return f"to_char(date_trunc('month', {time_col}), 'YYYY-MM')"
-        return f"strftime('%Y-%m', {time_col})"
-    return {"customer.region": "c.region", "customer.segment": "c.segment", "product.category": "pr.category"}[dim]
+    return grain_expr(dim, time_col, dialect)
 
-EXPAND = {"refund_rate": ["refund_amount", "gross_revenue"], "average_order_value": ["net_revenue", "total_orders"]}
-REGISTRY = {"net_revenue", "gross_revenue", "refund_amount", "refund_rate", "total_orders",
-            "average_order_value", "units_sold", "active_customers", "gross_margin", "new_customers"}
+FILTER_OPS = {"in", "not_in", "eq", "neq", "is_null", "is_not_null",
+              "gt", "gte", "lt", "lte"}
+_CMP = {"eq": "=", "neq": "<>", "gt": ">", "gte": ">=", "lt": "<", "lte": "<="}
 
-def compile_plan(p, dialect="sqlite"):
-    F, T = ("FALSE", "TRUE") if dialect == "postgres" else ("0", "1")
-    PAY = {"net_revenue": ["p.status='succeeded'", f"p.refunded={F}"],
-           "gross_revenue": ["p.status='succeeded'"],
-           "refund_amount": ["p.status='succeeded'", f"p.refunded={T}"]}
-    metrics = list(p.metrics)
-    for m in list(metrics):
-        if m in EXPAND:
-            for base in EXPAND[m]:
-                if base not in metrics: metrics.append(base)
-    group = p.dimensions[0] if p.dimensions else None
+def _literal(v, dialect="sqlite"):
+    if v is None: return "NULL"
+    if isinstance(v, bool):
+        return ("TRUE" if v else "FALSE") if dialect == "postgres" else ("1" if v else "0")
+    if isinstance(v, (int, float)):
+        return repr(v)
+    return "'" + str(v).replace("'", "''") + "'"
 
-    if set(metrics) == {"gross_margin"}:
-        g = _group_expr(group, "o.ordered_at", dialect) if group else None
-        sel = (f"{g} AS grp, " if g else "") + "SUM(oi.quantity * (oi.unit_price - pr.unit_cost)) AS gross_margin"
-        conds = ["o.status='completed'", f"EXISTS (SELECT 1 FROM payments p WHERE p.order_id=o.id AND p.status='succeeded' AND p.refunded={F})"] + _time("o.ordered_at", p.time_range)
-        cust_join = " JOIN customers c ON o.customer_id=c.id" if group in ("customer.region", "customer.segment") else ""
-        sql = f"SELECT {sel} FROM order_items oi JOIN orders o ON oi.order_id=o.id JOIN products pr ON oi.product_id=pr.id{cust_join}" + _where(conds)
-        if g: sql += " GROUP BY grp ORDER BY grp"
-        return sql, ["gross_margin"]
+def render_filter(f, dialect="sqlite"):
+    """One certified filter -> SQL condition. Dicts are structured and safe by
+    construction; strings are legacy certified YAML."""
+    if isinstance(f, str):
+        return f
+    if not isinstance(f, dict) or "column" not in f or "op" not in f:
+        raise ValueError(f"malformed certified filter: {f!r}")
+    col, op, values = quote_ident(f["column"]), f["op"], list(f.get("values") or [])
+    if op not in FILTER_OPS:
+        raise ValueError(f"unsupported filter op {op!r}")
+    if op == "is_null": return f"{col} IS NULL"
+    if op == "is_not_null": return f"{col} IS NOT NULL"
+    if not values:
+        raise ValueError(f"filter on {f['column']} ({op}) has no values")
+    if op in ("in", "not_in"):
+        lits = ", ".join(_literal(v, dialect) for v in values)
+        return f"{col} {'IN' if op == 'in' else 'NOT IN'} ({lits})"
+    return f"{col} {_CMP[op]} {_literal(values[0], dialect)}"
 
-    if "average_order_value" in p.metrics:
-        def sub(kind, gexpr):
-            if kind == "rev":
-                conds = ["p.status='succeeded'", f"p.refunded={F}"] + _time("p.paid_at", p.time_range)
-                base, agg = "FROM payments p JOIN orders o ON p.order_id=o.id", "SUM(p.amount) AS v"
-            else:
-                conds = ["o.status='completed'"] + _time("o.ordered_at", p.time_range)
-                base, agg = "FROM orders o", "COUNT(o.id) AS v"
-            join_c = " JOIN customers c ON o.customer_id=c.id" if group in ("customer.region", "customer.segment") else ""
-            if gexpr: return f"SELECT {gexpr} AS grp, {agg} {base}{join_c}" + _where(conds) + " GROUP BY grp"
-            return f"SELECT {agg} {base}{join_c}" + _where(conds)
-        if group:
-            sql = f"SELECT r.grp AS grp, r.v / NULLIF(o.v,0) AS average_order_value FROM ({sub('rev', _group_expr(group, 'p.paid_at', dialect))}) r JOIN ({sub('ord', _group_expr(group, 'o.ordered_at', dialect))}) o ON r.grp=o.grp ORDER BY grp"
-        else:
-            sql = f"SELECT ({sub('rev', None)}) / NULLIF(({sub('ord', None)}),0) AS average_order_value"
-        return sql, ["average_order_value"]
+def render_filters(filters, dialect="sqlite"):
+    return [render_filter(f, dialect) for f in filters or [] if f not in ([], "", None)]
 
-    if all(m in PAY or m in ("active_customers", "refund_rate") for m in metrics):
-        selects, out_metrics = [], []
-        for m in p.metrics:
-            if m == "refund_rate":
-                selects.append(f"SUM(CASE WHEN p.status='succeeded' AND p.refunded={T} THEN p.amount END) / NULLIF(SUM(CASE WHEN p.status='succeeded' THEN p.amount END),0) AS refund_rate"); out_metrics.append(m)
-            elif m == "active_customers":
-                selects.append(f"COUNT(DISTINCT CASE WHEN p.status='succeeded' AND p.refunded={F} THEN o.customer_id END) AS active_customers"); out_metrics.append(m)
-            elif m in PAY:
-                selects.append(f"SUM(CASE WHEN {' AND '.join(PAY[m])} THEN p.amount END) AS {m}"); out_metrics.append(m)
-        joins = "FROM payments p JOIN orders o ON p.order_id=o.id"
-        if group in ("customer.region", "customer.segment"): joins += " JOIN customers c ON o.customer_id=c.id"
-        g = _group_expr(group, "p.paid_at", dialect) if group else None
-        sel = (f"{g} AS grp, " if g else "") + ", ".join(selects)
-        sql = f"SELECT {sel} {joins}" + _where(_time("p.paid_at", p.time_range))
-        if g: sql += " GROUP BY grp ORDER BY grp"
-        return sql, out_metrics
+_IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_ ]*(\.[A-Za-z_][A-Za-z0-9_ ]*)*$")
 
-    if all(m in ("total_orders", "units_sold", "new_customers") for m in metrics):
-        selects, out = [], []
-        for m in p.metrics:
-            if m == "total_orders": selects.append("COUNT(DISTINCT o.id) AS total_orders")
-            elif m == "units_sold": selects.append("SUM(oi.quantity) AS units_sold")
-            elif m == "new_customers": selects.append("COUNT(DISTINCT CASE WHEN o.ordered_at = (SELECT MIN(o2.ordered_at) FROM orders o2 WHERE o2.customer_id=o.customer_id AND o2.status='completed') THEN o.customer_id END) AS new_customers")
-            out.append(m)
-        joins = "FROM orders o"
-        if "units_sold" in p.metrics or group == "product.category": joins += " JOIN order_items oi ON oi.order_id=o.id JOIN products pr ON oi.product_id=pr.id"
-        if group in ("customer.region", "customer.segment"): joins += " JOIN customers c ON o.customer_id=c.id"
-        conds = ["o.status='completed'"] + _time("o.ordered_at", p.time_range)
-        g = _group_expr(group, "o.ordered_at", dialect) if group else None
-        sel = (f"{g} AS grp, " if g else "") + ", ".join(selects)
-        sql = f"SELECT {sel} {joins}" + _where(conds)
-        if g: sql += " GROUP BY grp ORDER BY grp"
-        return sql, out
-
-    raise ValueError(f"Unsupported metric combination for registry compiler: {p.metrics}")
+def check_structured_filters(filters, known_columns):
+    """Edit-time validation. known_columns: {qualified column: column profile dict}.
+    Returns a list of errors; free-form SQL strings are always an error."""
+    errors = []
+    if filters is None:
+        return errors
+    if not isinstance(filters, list):
+        return ["filters must be a list of structured filter objects"]
+    for f in filters:
+        if isinstance(f, str) or not isinstance(f, dict):
+            errors.append("free-form SQL filters are rejected: send structured "
+                          "{column, op, values} filters validated against the profiled schema")
+            continue
+        col, op, values = f.get("column"), f.get("op"), f.get("values") or []
+        if col not in known_columns:
+            errors.append(f"filter column {col!r} is not a profiled column of this workspace")
+            continue
+        if op not in FILTER_OPS:
+            errors.append(f"unsupported filter op {op!r} (allowed: {sorted(FILTER_OPS)})")
+            continue
+        if op not in ("is_null", "is_not_null") and not values:
+            errors.append(f"filter on {col} ({op}) needs values")
+        if any(not isinstance(v, (str, int, float, bool)) for v in values):
+            errors.append(f"filter on {col}: values must be scalars")
+        prof = (known_columns[col] or {}).get("profile") or {}
+        observed = prof.get("observed_values")
+        if observed is not None and op in ("in", "not_in", "eq", "neq"):
+            obs = {str(v).lower() if isinstance(v, bool) else str(v) for v in observed}
+            bad = [v for v in values if (str(v).lower() if isinstance(v, bool) else str(v)) not in obs]
+            if bad:
+                errors.append(f"filter on {col}: value(s) {bad} were never observed in this "
+                              f"column (observed: {observed})")
+    return errors

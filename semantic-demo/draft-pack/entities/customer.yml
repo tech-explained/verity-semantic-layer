@@ -3,21 +3,20 @@ label: Customer
 description: Drafted from table customers (60 rows). Needs SME description.
 table: customers
 primary_key: customers.id
+kind: table
 status: draft
 version: 0
 confidence: 0.9
 dimensions:
-- name: first_name
-  column: customers.first_name
-- name: last_name
-  column: customers.last_name
-- name: email
-  column: customers.email
 - name: segment
   column: customers.segment
 - name: region
   column: customers.region
+pii_columns:
+- customers.first_name
+- customers.last_name
+- customers.email
 evidence:
 - type: schema
-  ref: table customers, pk=id
-produced_by: openai:gpt-4o-mini prompt v1
+  ref: table customers, pk=id, rows=60
+produced_by: deterministic-draft-model prompt v1

@@ -2,8 +2,9 @@
 Asserts governed answers match direct SQL on the demo DB, and refusals refuse."""
 import sqlite3, pathlib, sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))
-from packages.query.ask import ask, DB
-from packages.query.build_demo_db import build
+from packages.query.ask import DB
+from packages.demo import demo_ask as ask
+from packages.demo.build_demo_db import build
 if not DB.exists(): build()
 con = sqlite3.connect(DB)
 direct_net = con.execute("SELECT round(sum(amount),2) FROM payments WHERE status='succeeded' AND refunded=0").fetchone()[0]

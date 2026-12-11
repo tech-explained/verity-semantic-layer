@@ -6,7 +6,7 @@ from packages.pipelines.crawl import crawl_connection
 from packages.pipelines.draft import run_draft
 from packages.pipelines.llm import LLMClient
 from packages.query.ask import DB
-from packages.query.build_demo_db import build
+from packages.demo.build_demo_db import build
 from packages.query.semantic import load_pack
 if not DB.exists(): build()
 con = sqlite3.connect(DB); graph = crawl_connection(con, "sqlite", include_samples=True); con.close()

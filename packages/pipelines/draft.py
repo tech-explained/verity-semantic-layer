@@ -4,34 +4,90 @@ output artifact, mirroring Da's harness rule. Deterministic steps do the structu
 work; the LLM (when configured) only enriches names/labels/synonyms/descriptions.
 Every drafted object: status='draft' (NEVER certified), confidence, evidence[], and
 the model+prompt version that produced it. Drafts are written to a SEPARATE pack
-directory — the query path loads only the certified pack, so drafts cannot leak in."""
+directory — the query path loads only the certified pack, so drafts cannot leak in.
+
+Sprint 8: drafts propose, never decide. Profile data now becomes unconfirmed
+suggested_filters (status enums with their observed values, soft-delete flags,
+booleans), populated dimensions_allowed (low-cardinality non-PII attributes on the
+metric's table and one certified-join hop away), PII columns on entities, and a
+time dimension chosen by column type + name ranking. A suggestion is inert: the
+compiler does not read suggested_filters at all, so ignoring one cannot change SQL.
+Partition children are crawled but not drafted (the partitioned parent is the
+table a human means). Name-inferred joins understand singular table names and
+real PK column names, and stay low-confidence.
+"""
 import json, pathlib, re
 import yaml
 
 PROMPT_VERSION = "v1"
 ACTOR_FKS = ("customer_id", "user_id", "account_id", "member_id")
 RATE_COLS = ("unit_price", "unit_cost", "price_per", "rate")
+STATUS_HINTS = ("status", "state", "type", "flag", "stage", "kind")
+SOFT_DELETE = ("deleted_at", "deleted_on", "is_deleted", "deleted", "archived_at", "is_archived")
+MONEY_HINTS = ("amount", "amt", "cost", "price", "sales", "revenue", "total", "balance", "fee")
+SKIP_SUM = ("year", "zip", "postal", "latitude", "longitude", "lat", "lng", "lon")
+NON_DIM_TYPES = ("bytea", "tsvector", "json", "array", "[]", "uuid", "blob")
 
 def _singular(table):
     if table.endswith("ies"): return table[:-3] + "y"
-    if table.endswith("s"): return table[:-1]
+    if table.endswith(("ches", "shes", "xes", "ses", "zes")): return table[:-2]
+    if table.endswith("s") and not table.endswith("ss"): return table[:-1]
     return table
 
 def _label(name): return name.replace("_", " ").title()
+def _ref(t): return t.get("qualified_name") or t["name"]
+def _prof(c): return c.get("profile") or {}
+def _type(c): return (c.get("type") or "").lower()
+def _is_numeric(c): return any(k in _type(c) for k in ("int", "numeric", "decimal", "real", "float", "double", "money"))
+def _is_time(c):
+    return any(k in _type(c) for k in ("timestamp", "datetime", "date")) or \
+        c["name"].endswith(("_at", "_date", "_on"))
+def _tables(state):
+    return [t for t in state["graph"]["tables"] if not t.get("is_partition")]
+
+def _entity_names(state):
+    """Table qualified_name -> entity name, schema-prefixed only on collision."""
+    names, taken = {}, set()
+    for t in _tables(state):
+        base = _singular(t["name"])
+        name = base if base not in taken else f"{t.get('schema') or 'x'}_{base}"
+        taken.add(name); names[_ref(t)] = name
+    return names
+
+def _is_dimension(c):
+    if c["primary_key"] or c["foreign_key"] or _prof(c).get("pii_suspected"):
+        return False
+    if _is_time(c) or any(k in _type(c) for k in NON_DIM_TYPES):
+        return False
+    distinct = _prof(c).get("distinct_count")
+    if distinct is None:  # unprofiled (capped table, BigQuery fake): text/bool only
+        return any(k in _type(c) for k in ("text", "varchar", "character", "bool", "string"))
+    if distinct <= 1 and _type(c) not in ("boolean", "bool"):
+        return distinct == 1 and False  # constant columns group nothing
+    return distinct <= 20 if _is_numeric(c) else distinct <= 50
 
 # ---- step 1: entities ----
 def draft_entities(state):
-    entities = []
-    for t in state["graph"]["tables"]:
+    entities, names = [], _entity_names(state)
+    skipped = [t["name"] for t in state["graph"]["tables"] if t.get("is_partition")]
+    if skipped:
+        state["log"].append(f"entities: skipped {len(skipped)} partition children "
+                            f"({', '.join(skipped[:4])}…) — the parent is the table a human means")
+    for t in _tables(state):
         pk = next((c["name"] for c in t["columns"] if c["primary_key"]), None)
-        dims = [c["name"] for c in t["columns"] if not c["primary_key"] and not c["foreign_key"] and c["type"].upper() in ("TEXT", "VARCHAR", "CHARACTER VARYING")]
-        conf = 0.9 if pk else 0.65
-        entities.append({"name": _singular(t["name"]), "label": _label(_singular(t["name"])),
-            "description": f"Drafted from table {t['name']} ({t['row_count']} rows). Needs SME description.",
-            "table": t["name"], "primary_key": f"{t['name']}.{pk}" if pk else None,
+        ref, name = _ref(t), names[_ref(t)]
+        dims = [c["name"] for c in t["columns"] if _is_dimension(c)]
+        pii = [f"{ref}.{c['name']}" for c in t["columns"] if _prof(c).get("pii_suspected")]
+        kind = t.get("kind", "table")
+        conf = 0.9 if pk else (0.6 if kind != "table" else 0.65)
+        entities.append({"name": name, "label": _label(name),
+            "description": f"Drafted from {kind} {ref} ({t.get('row_count')} rows). Needs SME description.",
+            "table": ref, "primary_key": f"{ref}.{pk}" if pk else None, "kind": kind,
             "status": "draft", "version": 0, "confidence": conf,
-            "dimensions": [{"name": d, "column": f"{t['name']}.{d}"} for d in dims],
-            "evidence": [{"type": "schema", "ref": f"table {t['name']}, pk={pk}"}],
+            "dimensions": [{"name": d, "column": f"{ref}.{d}"} for d in dims],
+            "pii_columns": pii,
+            "evidence": [{"type": "schema", "ref": f"{kind} {ref}, pk={pk}, rows={t.get('row_count')}"
+                          + (" (approx)" if t.get("row_count_approx") else "")}],
             "produced_by": state["producer"]})
     state["entities"] = entities
     state["log"].append(f"entities: {len(entities)} drafted")
@@ -39,74 +95,159 @@ def draft_entities(state):
 
 # ---- step 2: joins (FK-backed deterministic; name-inferred marked low confidence) ----
 def draft_joins(state):
-    tables = {t["name"]: t for t in state["graph"]["tables"]}
-    joins, seen = [], set()
-    for t in state["graph"]["tables"]:
+    names = _entity_names(state)
+    by_ref = {_ref(t): t for t in _tables(state)}
+    joins, seen, taken = [], set(), set()
+    def add(t, col, target_ref, target_col, conf, evidence, fanout="none"):
+        base = f"{names[_ref(t)]}_{names.get(target_ref, _singular(target_ref.rsplit('.',1)[-1]))}"
+        name = base if base not in taken else f"{base}_{col}"
+        taken.add(name)
+        joins.append({"name": name, "from": names[_ref(t)],
+            "to": names.get(target_ref, _singular(target_ref.rsplit(".", 1)[-1])),
+            "on": f"{_ref(t)}.{col} = {target_ref}.{target_col}",
+            "relationship": "many_to_one", "fanout_risk": fanout, "status": "draft",
+            "confidence": conf, "evidence": [{"type": "schema", "ref": evidence}],
+            "produced_by": state["producer"]})
+    for t in _tables(state):
         for c in t["columns"]:
-            if c["foreign_key"]:
-                key = (t["name"], c["name"])
-                seen.add(key)
-                joins.append({"name": f"{_singular(t['name'])}_{_singular(c['foreign_key']['table'])}",
-                    "from": _singular(t["name"]), "to": _singular(c["foreign_key"]["table"]),
-                    "on": f"{t['name']}.{c['name']} = {c['foreign_key']['table']}.{c['foreign_key']['column']}",
-                    "relationship": "many_to_one", "fanout_risk": "none", "status": "draft",
-                    "confidence": 0.95, "evidence": [{"type": "schema", "ref": f"FK {t['name']}.{c['name']} (declared constraint)"}],
-                    "produced_by": state["producer"]})
-    # name-inferred: <x>_id columns with no FK but a table <x>s exists
-    for t in state["graph"]["tables"]:
+            if c["foreign_key"] and c["foreign_key"]["table"] in by_ref:
+                seen.add((_ref(t), c["name"]))
+                add(t, c["name"], c["foreign_key"]["table"], c["foreign_key"]["column"], 0.95,
+                    f"FK {_ref(t)}.{c['name']} (declared constraint)")
+    # name-inferred: <x>_id with no FK, a table for x exists (singular or plural),
+    # and it has a PK we can name. Partitioned parents often carry FKs only on
+    # their children — this is the path that proposes those joins, at 0.55.
+    for t in _tables(state):
         for c in t["columns"]:
-            if not c["foreign_key"] and c["name"].endswith("_id"):
-                target = c["name"][:-3] + "s"
-                if target in tables and (t["name"], c["name"]) not in seen:
-                    joins.append({"name": f"{_singular(t['name'])}_{_singular(target)}",
-                        "from": _singular(t["name"]), "to": _singular(target),
-                        "on": f"{t['name']}.{c['name']} = {target}.id", "relationship": "many_to_one",
-                        "fanout_risk": "possible", "status": "draft", "confidence": 0.55,
-                        "evidence": [{"type": "schema", "ref": f"naming convention only: {t['name']}.{c['name']} — NO declared FK"}],
-                        "produced_by": state["producer"]})
+            if c["foreign_key"] or not c["name"].endswith("_id") or (_ref(t), c["name"]) in seen:
+                continue
+            x = c["name"][:-3]
+            target = next((u for u in _tables(state)
+                           if _ref(u) != _ref(t) and _singular(u["name"]) == x), None)
+            if not target:
+                continue
+            cols = {k["name"] for k in target["columns"]}
+            pk = next((k["name"] for k in target["columns"] if k["primary_key"]), None)
+            target_col = pk or next((k for k in (c["name"], "id") if k in cols), None)
+            if target_col:
+                add(t, c["name"], _ref(target), target_col, 0.55,
+                    f"naming convention only: {_ref(t)}.{c['name']} — NO declared FK",
+                    fanout="possible")
     state["joins"] = joins
-    state["log"].append(f"joins: {len(joins)} drafted ({sum(1 for j in joins if j['confidence']>=0.9)} FK-backed)")
+    state["log"].append(f"joins: {len(joins)} drafted ({sum(1 for j in joins if j['confidence']>=0.9)} FK-backed, "
+                        f"{sum(1 for j in joins if j['confidence']<0.9)} name-inferred)")
     return state
 
 # ---- step 3: metrics (deterministic drafting model) ----
+def _time_column(t):
+    cands = [c for c in t["columns"] if _is_time(c)]
+    if not cands: return None
+    sing = _singular(t["name"])
+    def score(c):
+        n, s = c["name"], 0
+        if n.startswith(sing): s += 3
+        if any(k in n for k in ("created", "create", "placed", "ordered", "paid", "occurred", "event", "signup", "started")): s += 2
+        if n.endswith(("_at", "_date", "_on")): s += 1
+        if any(k in n for k in ("last_update", "updated", "modified")): s -= 5
+        if "deleted" in n or "archived" in n: s -= 6
+        if any(k in n for k in ("return", "ended", "closed", "completed_at")): s -= 2
+        return s
+    return max(cands, key=score)["name"]
+
+def _suggested_filters(t):
+    """Unconfirmed proposals from profile data. Inert until a human applies one."""
+    out, ref = [], _ref(t)
+    for c in t["columns"]:
+        n, prof = c["name"], _prof(c)
+        if prof.get("pii_suspected"):
+            continue
+        observed = prof.get("observed_values")
+        if n in SOFT_DELETE or "deleted" in n:
+            if _is_time(c):
+                out.append({"column": f"{ref}.{n}", "op": "is_null", "values": [],
+                            "kind": "soft_delete", "confirmed": False,
+                            "reason": f"{n} looks like a soft-delete timestamp; most metrics should exclude deleted rows"})
+            else:
+                out.append({"column": f"{ref}.{n}", "op": "eq", "values": [False],
+                            "observed_values": observed, "kind": "soft_delete", "confirmed": False,
+                            "reason": f"{n} looks like a soft-delete flag; most metrics should exclude deleted rows"})
+        elif any(h == n or n.endswith("_" + h) or n.startswith(h + "_") for h in STATUS_HINTS) \
+                and observed is not None and len(observed) <= 20:
+            out.append({"column": f"{ref}.{n}", "op": "in", "values": [],
+                        "observed_values": observed, "kind": "enum", "confirmed": False,
+                        "reason": f"{n} is a status-like enum with {len(observed)} observed values; "
+                                  f"pick the ones this metric should count"})
+        elif _type(c) in ("boolean", "bool") and observed is not None:
+            out.append({"column": f"{ref}.{n}", "op": "eq", "values": [],
+                        "observed_values": observed, "kind": "boolean", "confirmed": False,
+                        "reason": f"{n} is a boolean flag; decide whether this metric filters on it"})
+    return out
+
 def draft_metrics(state):
-    metrics = []
-    for t in state["graph"]["tables"]:
-        tname, sing = t["name"], _singular(t["name"])
-        pk = next((c["name"] for c in t["columns"] if c["primary_key"]), "id")
-        time_col = next((c["name"] for c in t["columns"] if c["name"].endswith("_at")), None)
-        metrics.append({"name": f"count_{tname}", "label": f"Count of {_label(tname)}s" if False else f"{_label(sing)} Count",
-            "description": f"Draft: count of rows in {tname}. Certifier must add business filters (e.g. status) before this means anything.",
-            "synonyms": [], "measure": {"agg": "count", "expr": f"{tname}.{pk}", "filters": []},
-            "time_dimension": f"{tname}.{time_col}" if time_col else None, "grains": ["day", "week", "month", "quarter"],
-            "dimensions_allowed": [], "status": "draft", "version": 0, "confidence": 0.8,
-            "evidence": [{"type": "schema", "ref": f"row count pattern on {tname} ({t['row_count']} rows)"}],
-            "produced_by": state["producer"]})
+    metrics, names = [], _entity_names(state)
+    ents = {e["name"]: e for e in state["entities"]}
+    def dims_for(t):
+        own = names[_ref(t)]
+        out = [f"{own}.{d['name']}" for d in ents[own]["dimensions"]]
+        for j in state["joins"]:
+            if j["from"] == own and j["to"] in ents:
+                out += [f"{j['to']}.{d['name']}" for d in ents[j["to"]]["dimensions"]]
+        return sorted(set(out))
+    for t in _tables(state):
+        tname, ref, sing = t["name"], _ref(t), names[_ref(t)]
+        pk = next((c["name"] for c in t["columns"] if c["primary_key"]),
+                  t["columns"][0]["name"] if t["columns"] else "id")
+        time_col = _time_column(t)
+        common = {"time_dimension": f"{ref}.{time_col}" if time_col else None,
+                  "grains": ["day", "week", "month", "quarter", "year"],
+                  "dimensions_allowed": dims_for(t),
+                  "suggested_filters": _suggested_filters(t),
+                  "status": "draft", "version": 0, "produced_by": state["producer"]}
+        metrics.append({"name": f"count_{tname}", "label": f"{_label(sing)} Count",
+            "description": f"Draft: count of rows in {ref}. Certifier must decide the business filters (see suggested_filters) before this means anything.",
+            "synonyms": [], "measure": {"agg": "count", "expr": f"{ref}.{pk}", "filters": []},
+            "confidence": 0.8 if t.get("kind", "table") == "table" else 0.6,
+            "evidence": [{"type": "schema", "ref": f"row count pattern on {ref} ({t.get('row_count')} rows)"}],
+            **common})
         for c in t["columns"]:
-            cname, ctype = c["name"], c["type"].lower()
-            is_numeric = any(k in ctype for k in ("int", "numeric", "decimal", "real", "float", "double"))
-            if is_numeric and not c["primary_key"] and not c["foreign_key"]:
+            cname = c["name"]
+            if _is_numeric(c) and not c["primary_key"] and not c["foreign_key"] \
+                    and not cname.endswith("_id") and cname not in ("id", "sid", "fid") \
+                    and not _prof(c).get("pii_suspected"):
                 if any(r in cname for r in RATE_COLS):
-                    state["log"].append(f"metrics: skipped sum for rate column {tname}.{cname} (per-row rate, not additive)")
+                    state["log"].append(f"metrics: skipped sum for rate column {ref}.{cname} (per-row rate, not additive)")
                     continue
-                bonus = 0.1 if cname in ("amount", "quantity", "total", "revenue", "sales") else 0.0
-                metrics.append({"name": f"sum_{tname}_{cname}", "label": f"Total {_label(cname)} ({_label(sing)})",
-                    "description": f"Draft: sum of {tname}.{cname}. Certifier must add status/filter rules and a business name.",
-                    "synonyms": [], "measure": {"agg": "sum", "expr": f"{tname}.{cname}", "filters": []},
-                    "time_dimension": f"{tname}.{time_col}" if time_col else None, "grains": ["day", "week", "month", "quarter"],
-                    "dimensions_allowed": [], "status": "draft", "version": 0, "confidence": round(0.75 + bonus, 2),
-                    "evidence": [{"type": "schema", "ref": f"additive numeric column {tname}.{cname}, distinct={c.get('profile',{}).get('distinct_count')}"}],
-                    "produced_by": state["producer"]})
-            if c["foreign_key"] and cname in ACTOR_FKS:
-                metrics.append({"name": f"distinct_{tname}_{cname.replace('_id','')}s", "label": f"Distinct {_label(cname.replace('_id',''))}s ({_label(sing)})",
-                    "description": f"Draft: distinct {cname} seen in {tname}. Certifier must define what 'active' means (filters) before use.",
-                    "synonyms": [], "measure": {"agg": "count_distinct", "expr": f"{tname}.{cname}", "filters": []},
-                    "time_dimension": f"{tname}.{time_col}" if time_col else None, "grains": ["day", "week", "month", "quarter"],
-                    "dimensions_allowed": [], "status": "draft", "version": 0, "confidence": 0.7,
-                    "evidence": [{"type": "schema", "ref": f"actor FK {tname}.{cname} -> {c['foreign_key']['table']}"}],
-                    "produced_by": state["producer"]})
-    state["metrics"] = metrics
-    state["log"].append(f"metrics: {len(metrics)} drafted")
+                if any(k == cname or cname.endswith("_" + k) for k in SKIP_SUM):
+                    state["log"].append(f"metrics: skipped sum for {ref}.{cname} (not an additive measure)")
+                    continue
+                bonus = 0.1 if any(k in cname for k in ("amount", "quantity", "qty", "total", "revenue", "sales", "amt")) else 0.0
+                m = {"name": f"sum_{tname}_{cname}", "label": f"Total {_label(cname)} ({_label(sing)})",
+                    "description": f"Draft: sum of {ref}.{cname}. Certifier must decide status/filter rules (see suggested_filters) and a business name.",
+                    "synonyms": [], "measure": {"agg": "sum", "expr": f"{ref}.{cname}", "filters": []},
+                    "confidence": round(0.75 + bonus, 2),
+                    "evidence": [{"type": "schema", "ref": f"additive numeric column {ref}.{cname}, distinct={_prof(c).get('distinct_count')}"}],
+                    **common}
+                if any(k in cname for k in MONEY_HINTS): m["format"] = "money"
+                metrics.append(m)
+            if cname in ACTOR_FKS and (c["foreign_key"] or
+                    any(j["from"] == sing and f".{cname} " in j["on"] + " " for j in state["joins"])):
+                metrics.append({"name": f"distinct_{tname}_{cname.replace('_id','')}s",
+                    "label": f"Distinct {_label(cname.replace('_id',''))}s ({_label(sing)})",
+                    "description": f"Draft: distinct {cname} seen in {ref}. Certifier must define what 'active' means (filters) before use.",
+                    "synonyms": [], "measure": {"agg": "count_distinct", "expr": f"{ref}.{cname}", "filters": []},
+                    "confidence": 0.7,
+                    "evidence": [{"type": "schema", "ref": f"actor key {ref}.{cname}"}],
+                    **common})
+    # metric name collisions across schemas: keep the first, log the rest
+    seen, unique = set(), []
+    for m in metrics:
+        if m["name"] in seen:
+            state["log"].append(f"metrics: dropped duplicate draft name {m['name']} ({m['measure']['expr']})")
+            continue
+        seen.add(m["name"]); unique.append(m)
+    state["metrics"] = unique
+    state["log"].append(f"metrics: {len(unique)} drafted, "
+                        f"{sum(len(m['suggested_filters']) for m in unique)} unconfirmed filter suggestions")
     return state
 
 # ---- step 4: optional LLM enrichment (names/labels/synonyms only — never formulas) ----

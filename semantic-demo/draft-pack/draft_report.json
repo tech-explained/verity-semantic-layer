@@ -94,11 +94,11 @@
   ],
   "log": [
     "entities: 5 drafted",
-    "joins: 4 drafted (4 FK-backed)",
+    "joins: 4 drafted (4 FK-backed, 0 name-inferred)",
     "metrics: skipped sum for rate column order_items.unit_price (per-row rate, not additive)",
     "metrics: skipped sum for rate column products.unit_cost (per-row rate, not additive)",
-    "metrics: 8 drafted",
-    "enrich: LLM relabeled 1 metrics (openai:gpt-4o-mini)"
+    "metrics: 8 drafted, 6 unconfirmed filter suggestions",
+    "enrich: no LLM configured \u2014 deterministic drafts kept"
   ],
-  "producer": "openai:gpt-4o-mini prompt v1"
+  "producer": "deterministic-draft-model prompt v1"
 }
