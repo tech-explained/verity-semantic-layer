@@ -40,6 +40,11 @@ def object_detail(ws_dir, kind, name):
         cols, tables = schema_columns(ws)
         table = str(obj["measure"]["expr"]).rsplit(".", 1)[0]
         detail["table"] = table
+        t = tables.get(table) or {}
+        detail["partitioning"] = t.get("partitioning")
+        detail["clustering_fields"] = t.get("clustering_fields") or []
+        detail["profile_basis"] = t.get("profile_basis")
+        detail["profile_skipped"] = t.get("profile_skipped")
         detail["columns"] = [
             {"qualified": q, "name": c["name"], "type": c.get("type"),
              "pii_suspected": bool((c.get("profile") or {}).get("pii_suspected")),
@@ -74,6 +79,7 @@ def edit_workspace_object(ws_dir, kind, name, updates, editor="unknown"):
         td = updates["time_dimension"]
         if td is None:
             clean["time_dimension"] = None
+            clean["time_dimension_type"] = None
         elif td not in cols:
             errors.append(f"time_dimension {td!r} is not a profiled column of this workspace")
         elif not any(k in (cols[td].get("type") or "").lower()
@@ -82,6 +88,10 @@ def edit_workspace_object(ws_dir, kind, name, updates, editor="unknown"):
             errors.append(f"time_dimension {td} is type {cols[td].get('type')}, not a date/timestamp")
         else:
             clean["time_dimension"] = td
+            # The type travels with the column (never user-supplied): it is what
+            # lets the BigQuery compiler emit a typed literal that prunes
+            # partitions instead of DATE(col), which bills the whole table.
+            clean["time_dimension_type"] = cols[td].get("type")
     if "dimensions_allowed" in updates or "fanout_dimensions" in updates:
         _, dims = _known_tables_and_dims(ws / "pack", ws / "draft-pack")
         for f in ("dimensions_allowed", "fanout_dimensions"):

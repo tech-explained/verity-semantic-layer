@@ -7,5 +7,5 @@ dependencies = ["pyyaml>=6.0"]
 
 [project.optional-dependencies]
 api = ["fastapi>=0.110", "uvicorn>=0.29"]
-bigquery = ["google-cloud-bigquery"]
+bigquery = ["google-cloud-bigquery>=3.0"]
 postgres = ["psycopg[binary]"]

@@ -1,0 +1,4 @@
+# Sprint 9 BigQuery, local/self-hosted API only. Auth is Application Default
+# Credentials on the server; no key ever goes in the repo, a workspace, or chat.
+# NOT part of the Vercel trial bundle (trial mode 403s BigQuery).
+google-cloud-bigquery>=3.0

@@ -134,8 +134,11 @@ def resolve_dimensions(q, pack, metrics):
         return [tail], None, ""
     index = _dimension_index(pack)
     exact = [d for d, phrases in index.items() if tail in phrases]
-    matches = exact or [d for d, phrases in index.items()
-                        if any(tail.endswith(" " + p) or p.endswith(" " + tail) for p in phrases)]
+    # Exact phrases only. A loose suffix match answered the live Sprint 9
+    # benchmark's multi-hop grouping by silently dropping the entity the
+    # question named and grouping by a same-named dimension elsewhere —
+    # a wrong answer, the one outcome worse than a refusal.
+    matches = exact
     if not matches:
         return [], "refuse", (f"'by {tail}' does not match any certified dimension in this "
                               f"workspace. Refused rather than guessing a grouping.")

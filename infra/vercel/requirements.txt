@@ -1,0 +1,8 @@
+# Backend service dependencies (copied to backend/requirements.txt).
+# No uvicorn: Vercel's Python runtime serves the ASGI app directly.
+# vercel-blob is pinned — the Python Blob SDK churned through 2026 and
+# apps/api/state_sync.py was written and signature-checked against 0.6.3.
+fastapi>=0.110
+pyyaml>=6.0
+psycopg[binary]>=3.2
+vercel-blob==0.6.3

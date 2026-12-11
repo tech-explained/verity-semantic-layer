@@ -5,7 +5,8 @@
 // ignoring one changes nothing; using one only fills in the builder.
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  ErrorBox, ReviewerField, RowsTable, S, api, fmtConfidence, patch, post, useReviewer,
+  CostPanel, CostRefusal, CostWarnings, ErrorBox, ReviewerField, RowsTable, S, api,
+  fmtConfidence, patch, post, useReviewer,
 } from "../../../../../../lib/ui";
 
 const OPS = ["in", "not_in", "eq", "neq", "is_null", "is_not_null", "gt", "gte", "lt", "lte"];
@@ -271,7 +272,31 @@ export default function ObjectEditor({
         <Evidence evidence={obj.evidence} />
         {kind === "entity" && (
           <ul>
-            <li>Table: <code>{obj.table || "—"}</code>{obj.primary_key ? <> · primary key <code>{obj.primary_key}</code></> : null}</li>
+            <li>Table: <code>{obj.table || "—"}</code>
+              {obj.primary_key_candidate
+                ? <> · <strong>candidate key</strong> <code>{obj.primary_key}</code> (candidate only — BigQuery enforces no primary key)</>
+                : obj.primary_key ? <> · primary key <code>{obj.primary_key}</code></> : null}
+            </li>
+            {obj.primary_key_candidate && (
+              <li>
+                Candidate key evidence: {obj.candidate_key_evidence || "not recorded"}
+                {obj.candidate_keys?.length > 1
+                  ? <> · all candidates: {obj.candidate_keys.map((k: string) => <code key={k}>{k} </code>)}</>
+                  : null}
+                {" "}Treat joins on it as a hypothesis a human confirms, not a constraint.
+              </li>
+            )}
+            {(obj.partitioning || obj.clustering_fields?.length > 0) && (
+              <li>
+                {obj.partitioning
+                  ? <>Partitioned{obj.partitioning.field ? <> on <code>{obj.partitioning.field}</code></> : null}
+                      {obj.partitioning.type ? ` (${obj.partitioning.type})` : ""}
+                      {obj.partitioning.require_partition_filter ? <strong> — requires a partition filter</strong> : null}. </>
+                  : null}
+                {obj.clustering_fields?.length > 0
+                  ? <>Clustered by {obj.clustering_fields.join(", ")}.</> : null}
+              </li>
+            )}
             <li>Dimensions: {(obj.dimensions || []).length
               ? (obj.dimensions || []).map((d: any) => (typeof d === "string" ? d : `${d.name} (${d.column})`)).join(", ")
               : "none drafted"}</li>
@@ -297,6 +322,36 @@ export default function ObjectEditor({
             <code>{obj.measure.agg}({obj.measure.expr})</code>
           </p>
         )}
+        {isMetric && (obj.partition_column || data.partitioning || data.profile_basis
+            || data.profile_skipped || data.clustering_fields?.length > 0) && (
+          <ul>
+            {obj.partition_column && (
+              <li>
+                Partition column: <code>{obj.partition_column}</code>
+                {obj.partition_require_filter
+                  ? <strong> — this table requires a partition filter</strong> : null}
+                {obj.time_dimension_type ? <> · time dimension type {obj.time_dimension_type} (server-set from the crawl)</> : null}
+              </li>
+            )}
+            {data.clustering_fields?.length > 0 && (
+              <li>Clustered by {data.clustering_fields.join(", ")}.</li>
+            )}
+            {data.profile_basis && (
+              <li>
+                Profile basis: {data.profile_basis.basis}
+                {data.profile_basis.sample_percent !== null && data.profile_basis.sample_percent !== undefined
+                  ? ` (${data.profile_basis.sample_percent}% sample)` : ""}
+                {data.profile_basis.profiled_rows !== null && data.profile_basis.profiled_rows !== undefined
+                  ? ` · ${Number(data.profile_basis.profiled_rows).toLocaleString("en-US")} rows profiled` : ""}
+                {data.profile_basis.note ? <> — {data.profile_basis.note}</> : null}
+              </li>
+            )}
+            {data.profile_skipped && (
+              <li><strong>Profiling was skipped for this table:</strong> {data.profile_skipped}</li>
+            )}
+          </ul>
+        )}
+        {isMetric && <CostWarnings warnings={obj.warnings} />}
       </div>
 
       <section style={S.card}>
@@ -515,12 +570,38 @@ export default function ObjectEditor({
             </button>
           </div>
           <ErrorBox error={previewErr} title="Preview blocked" />
-          {preview && (
+          {preview && preview.status === "cost_refusal" && (
+            <div style={S.cost} role="alert">
+              <p style={{ marginTop: 0 }}>
+                <strong>COST_REFUSAL — refused before billing.</strong> The draft may be
+                perfectly good; previewing it would scan more than the cap allows. A preview
+                reads all time, so a partitioned metric with no time filter is exactly the
+                scan this refusal exists to stop.
+              </p>
+              {preview.answer && <p>{preview.answer}</p>}
+              <CostRefusal refusal={preview.refusal}
+                budgetsHref={`/workspaces/${encodeURIComponent(wid)}#bigquery-budgets`} />
+              <CostWarnings warnings={preview.warnings} />
+              <CostPanel cost={preview.cost} title="The price it refused" />
+              {preview.sql && (
+                <><strong>SQL that would have run — it did not run</strong>
+                <pre style={S.sql}>{preview.sql}</pre></>
+              )}
+              <p style={S.muted}>
+                Nothing was previewed, so do not certify on the strength of this screen.
+                Either the certifier deliberately raises the cap, or the definition gets
+                narrower — then preview again.
+              </p>
+            </div>
+          )}
+          {preview && preview.status !== "cost_refusal" && (
             <div style={{ marginTop: 14 }}>
               <p><strong>Draft preview — not certified, not askable yet.</strong>
                 {preview.row_count !== undefined ? ` ${preview.row_count} row(s).` : ""}
                 {preview.note ? ` ${preview.note}` : ""}</p>
+              <CostWarnings warnings={preview.warnings} />
               <RowsTable rows={preview.rows || []} />
+              <CostPanel cost={preview.cost} title="What this preview cost" />
               {preview.sql && <><strong>SQL that ran</strong><pre style={S.sql}>{preview.sql}</pre></>}
               <p style={S.muted}>
                 Sanity-check this number against something you already trust before certifying.

@@ -130,6 +130,9 @@ assert r["status"] == "clarify" and "sum_loans_fee_amt" in r["answer"] and "sum_
 assert ask("Show member email addresses")["status"] == "refuse"
 assert ask("Loan fees by tier")["status"] in ("answer", "refuse")  # member is one hop; either way, no crash
 assert ask("Loan fees by planet")["status"] == "refuse", "unknown grouping must refuse, not drop"
+assert ask("Loan fees by branch city")["status"] == "answer", "entity-qualified exact dimension must still resolve"
+r = ask("Loan fees by headquarters city")
+assert r["status"] == "refuse", f"entity the pack cannot honour must refuse, not suffix-match city: {r}"
 assert ask("Forecast loan fees next month")["status"] == "refuse"
 print(f"SPRINT 8 TESTS PASSED: unseen SQLite warehouse via API — fees ${expect_fees:,.2f} "
       f"(filtered, previewed, by city/quarter), anchor-observed last month, ignored "

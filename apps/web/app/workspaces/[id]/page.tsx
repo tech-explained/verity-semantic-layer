@@ -2,7 +2,8 @@
 // One workspace: connection honesty, drafts awaiting review (lowest
 // confidence first), the certified set, and Ask.
 import { useEffect, useState } from "react";
-import { AskBox, ConnectionTest, ErrorBox, S, api, fmtConfidence } from "../../../lib/ui";
+import { AskBox, ConnectionTest, ErrorBox, S, api, fmtBytesExact, fmtConfidence } from "../../../lib/ui";
+import { CapsSettings } from "../../../lib/bigquery";
 
 const KINDS = ["all", "entity", "join", "metric"] as const;
 
@@ -51,6 +52,16 @@ export default function Workspace({ params }: { params: { id: string } }) {
         <p style={S.muted}>
           {meta.connection?.type} workspace · {meta.tables?.length ?? "—"} tables
           {meta.tables?.length ? `: ${meta.tables.join(", ")}` : ""}
+        </p>
+      )}
+      {meta?.connection?.type === "bigquery" && (
+        <p style={S.muted}>
+          Billing project <code>{meta.connection.billing_project}</code> · data project{" "}
+          <code>{meta.connection.data_project}</code> · datasets{" "}
+          {(meta.connection.datasets || []).join(", ")} · location {meta.connection.location} ·
+          per-query cap {fmtBytesExact(meta.connection.per_query_cap_bytes)} · crawl budget{" "}
+          {fmtBytesExact(meta.connection.crawl_budget_bytes)}. Auth is Application Default
+          Credentials on the server — no credential is stored in this workspace.
         </p>
       )}
       <ConnectionTest test={meta?.connection_test} />
@@ -140,8 +151,24 @@ export default function Workspace({ params }: { params: { id: string } }) {
           shown. Anything else is refused or sent back for clarification — that is the product
           working, not failing.
         </p>
-        <AskBox path={`/v1/workspaces/${encodeURIComponent(wid)}/ask`} />
+        <AskBox path={`/v1/workspaces/${encodeURIComponent(wid)}/ask`}
+          budgetsHref={meta?.connection?.type === "bigquery" ? "#bigquery-budgets" : undefined} />
+        {meta?.connection?.type === "bigquery" && (
+          <p style={S.muted}>
+            BigQuery answers show their price as well as their SQL: bytes estimated and
+            billed, the cap they ran under, and any partition warning. A question over the
+            cap is refused before billing, with the estimate — never trimmed silently.
+          </p>
+        )}
       </section>
+
+      {meta?.connection?.type === "bigquery" && (
+        <section style={S.card} id="bigquery-budgets">
+          <h2 style={{ marginTop: 0 }}>BigQuery budgets — certifier settings</h2>
+          <CapsSettings workspaceId={wid} connection={meta.connection}
+            onChanged={(conn) => setMeta((m: any) => (m ? { ...m, connection: conn } : m))} />
+        </section>
+      )}
     </main>
   );
 }

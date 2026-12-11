@@ -1,0 +1,1 @@
+{"$schema":"https://openapi.vercel.sh/vercel.json","rewrites":[{"destination":{"service":"frontend"},"source":"/(.*)"}],"services":{"backend":{"entrypoint":"main:app","framework":"fastapi","root":"backend/"},"frontend":{"bindings":[{"env":"BACKEND_URL","format":"url","service":"backend","type":"service"}],"framework":"nextjs","root":"frontend/"}}}

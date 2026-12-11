@@ -2,31 +2,88 @@
 Every data endpoint goes through the certified semantic layer. There is deliberately
 NO endpoint that accepts raw SQL.
 Hardening (Sprint 5): optional X-API-Key auth (set VERITY_API_KEY; disabled when unset,
-for local dev), structured error responses, question length cap."""
-import json, os, pathlib, sys
+for local dev), structured error responses, question length cap.
+
+Hosted trial (VERITY_TRIAL=1, see apps/api/trial.py + docs/hosted-trial.md): one
+credential-free connection alias, demo off, caps on; workspace state optionally
+persisted as a single private object (apps/api/state_sync.py) so a serverless
+/tmp is not the truth. Both are off by default and change nothing locally."""
+import asyncio, json, os, pathlib, sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 from packages.query.semantic import load_pack
 from packages.query.ask import ask as governed_ask, DB as DEMO_DB, execute_readonly, jsonable
 from packages.demo import demo_ask
 from packages.semantic.certify import review_queue, edit_draft, certify, reject
+from apps.api import state_sync as state_sync_mod
+from apps.api import trial
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 CERT_PACK = ROOT / "semantic-demo" / "pack"
 DRAFT_PACK = ROOT / "semantic-demo" / "draft-pack"
 API_KEY = os.environ.get("VERITY_API_KEY")
 
-app = FastAPI(title="Verity API", version="1.1.0")
+# No interactive docs in trial mode: the backend is private behind the UI
+# proxy anyway, and an OpenAPI console is reach nobody asked for.
+app = FastAPI(title="Verity API", version="1.1.0",
+              **({"docs_url": None, "redoc_url": None, "openapi_url": None} if trial.enabled() else {}))
 app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:3000", "http://127.0.0.1:3000", "http://localhost:3001", "http://127.0.0.1:3001"], allow_methods=["*"], allow_headers=["*"])
+
+_sync_cache = {"key": None, "sync": None, "mode": None}
+_sync_lock = asyncio.Lock()
+
+def _state_sync():
+    """The StateSync for this instance, built lazily from env. Rebuilt if the
+    mode or workspace root changes (tests); in production it is built once."""
+    from packages.connectors import workspaces as ws_mod
+    mode = (os.environ.get("VERITY_STATE_SYNC") or "").strip().lower() or None
+    key = (mode, str(ws_mod.WS_ROOT), os.environ.get("VERITY_STATE_FILE"))
+    if _sync_cache["key"] != key:
+        found_mode, store = state_sync_mod.store_from_env()
+        _sync_cache.update(key=key, mode=found_mode,
+                           sync=state_sync_mod.StateSync(store, ws_mod.WS_ROOT) if store else None)
+    return _sync_cache["sync"]
 
 @app.middleware("http")
 async def api_key_guard(request: Request, call_next):
     if API_KEY and request.url.path.startswith("/v1/") and request.headers.get("x-api-key") != API_KEY:
         return JSONResponse({"error": "unauthorized", "detail": "missing or wrong X-API-Key"}, status_code=401)
-    return await call_next(request)
+    if trial.enabled() and request.method in ("POST", "PATCH", "PUT"):
+        if len(await request.body()) > trial.MAX_BODY_BYTES:  # cached by Starlette; chunked bodies capped too
+            return JSONResponse({"error": "too_large",
+                                 "detail": f"trial mode: request body over {trial.MAX_BODY_BYTES} bytes"},
+                                status_code=413)
+    sync = _state_sync() if request.url.path.startswith("/v1/") else None
+    if sync is None:
+        return await call_next(request)
+    # Serverless state: hydrate before, persist after a real change. Requests
+    # are serialised per instance — a single-user trial does not need two
+    # writers interleaving files in one /tmp, and a crawl blocking a second
+    # tab for two seconds is the honest price.
+    async with _sync_lock:
+        try:
+            await asyncio.to_thread(sync.ensure_fresh)  # Blob HTTP: off the event loop
+        except state_sync_mod.StateUnavailable as e:
+            return JSONResponse({"error": "state_unavailable", "detail": str(e)}, status_code=503)
+        before = state_sync_mod.fingerprint(sync.root)
+        response = await call_next(request)
+        changed = state_sync_mod.fingerprint(sync.root) != before
+        if changed and response.status_code >= 400:
+            sync.hydrated = False  # partial write from a failed request: re-pull, don't persist it
+        elif request.method != "GET" and changed:
+            try:
+                await asyncio.to_thread(sync.persist)
+            except state_sync_mod.StateConflict as e:
+                return JSONResponse({"error": "state_conflict", "detail": str(e)}, status_code=409)
+            except state_sync_mod.StateUnavailable as e:
+                # Never report a mutation as done when it only exists in /tmp.
+                return JSONResponse({"error": "state_unavailable",
+                                     "detail": f"change was made locally but NOT persisted: {e}"},
+                                    status_code=503)
+        return response
 
 @app.exception_handler(KeyError)
 async def key_error_handler(request: Request, exc: KeyError):
@@ -35,6 +92,25 @@ async def key_error_handler(request: Request, exc: KeyError):
 @app.exception_handler(ValueError)
 async def value_error_handler(request: Request, exc: ValueError):
     return JSONResponse({"error": "blocked", "detail": str(exc)}, status_code=422)
+
+@app.exception_handler(trial.TrialForbidden)
+async def trial_forbidden_handler(request: Request, exc: trial.TrialForbidden):
+    return JSONResponse({"error": "trial_forbidden", "detail": str(exc)}, status_code=403)
+
+@app.exception_handler(trial.TrialNotConfigured)
+async def trial_unconfigured_handler(request: Request, exc: trial.TrialNotConfigured):
+    return JSONResponse({"error": "trial_not_configured", "detail": str(exc)}, status_code=503)
+
+def _no_demo_in_trial():
+    """The demo is off in trial mode, reads included. Mutations would write
+    into semantic-demo/ on a read-only serverless filesystem (or, worse, a
+    writable one shared by whoever reaches it); the read paths need a demo
+    DB that is deliberately not bundled, append audit/flag logs, and would
+    hand the trial user a second, pre-certified warehouse when the whole
+    point is starting from nothing. 403 with the reason beats a 500."""
+    if trial.enabled():
+        raise trial.TrialForbidden(
+            "trial mode: the built-in demo is disabled — connect the trial database")
 
 class AskRequest(BaseModel):
     question: str
@@ -55,10 +131,17 @@ class FlagRequest(BaseModel):
     user: str = "unknown"
 
 @app.get("/health")
-def health(): return {"status": "ok", "product": "Verity", "version": "1.1.0", "sprints": "0-8 complete"}
+def health():
+    # trial/database/state booleans only — enough to smoke-test a deploy,
+    # nothing an attacker (or a log) can use. Never a DSN, host or token.
+    return {"status": "ok", "product": "Verity", "version": "1.1.0", "sprints": "0-8 complete",
+            "trial": trial.enabled(),
+            "trial_database_configured": bool(trial.database_url()) if trial.enabled() else None,
+            "state_sync": (os.environ.get("VERITY_STATE_SYNC") or None)}
 
 @app.get("/v1/metrics")
 def metrics():
+    _no_demo_in_trial()
     pack = load_pack()
     out = [{"name": m["name"], "label": m["label"], "version": m["version"], "description": m["description"]}
            for m in pack["metrics"].values()]
@@ -66,6 +149,7 @@ def metrics():
 
 @app.post("/v1/ask")
 def ask(req: AskRequest):
+    _no_demo_in_trial()
     if len(req.question) > 500:
         raise HTTPException(413, "question too long (max 500 chars)")
     return demo_ask(req.question)  # demo pack only; workspaces use the generic path
@@ -74,6 +158,7 @@ def ask(req: AskRequest):
 def flag(query_id: str, req: FlagRequest):
     """Flag an answer as wrong. Creates a review task — fixing means editing/certifying
     a definition, never patching an answer (spec Flow D)."""
+    _no_demo_in_trial()
     import datetime
     entry = {"query_id": query_id, "reason": req.reason, "user": req.user,
              "at": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
@@ -83,24 +168,29 @@ def flag(query_id: str, req: FlagRequest):
 
 @app.get("/v1/review-queue")
 def get_review_queue():
+    _no_demo_in_trial()
     q = review_queue(DRAFT_PACK, CERT_PACK)
     return {"queue": q, "count": len(q)}
 
 @app.patch("/v1/objects/{kind}/{name}")
 def patch_object(kind: str, name: str, req: EditRequest):
+    _no_demo_in_trial()
     return edit_draft(DRAFT_PACK, kind, name, req.updates, editor=req.editor)
 
 @app.post("/v1/objects/{kind}/{name}/certify")
 def certify_object(kind: str, name: str, req: CertifyRequest):
+    _no_demo_in_trial()
     return certify(DRAFT_PACK, CERT_PACK, kind, name, certifier=req.certifier)
 
 @app.post("/v1/objects/{kind}/{name}/reject")
 def reject_object(kind: str, name: str, req: RejectRequest):
+    _no_demo_in_trial()
     return reject(DRAFT_PACK, CERT_PACK, kind, name, reviewer=req.reviewer, reason=req.reason)
 
 @app.get("/v1/audit")
 def audit(limit: int = 50):
     """Combined audit view: query audit log + certification review log + flags."""
+    _no_demo_in_trial()
     def tail(path):
         p = pathlib.Path(path)
         if not p.exists(): return []
@@ -113,6 +203,7 @@ def audit(limit: int = 50):
 def drafts_run():
     """Crawl the demo DB and run the draft pipeline (Sprint 3). Drafts are NOT queryable
     until certified through the review flow."""
+    _no_demo_in_trial()
     import sqlite3
     from packages.pipelines.crawl import crawl_connection
     from packages.pipelines.draft import run_draft
@@ -126,6 +217,7 @@ def drafts_run():
 
 @app.post("/v1/crawl/demo")
 def crawl_demo():
+    _no_demo_in_trial()
     import sqlite3
     from packages.pipelines.crawl import crawl_connection
     from packages.demo.build_demo_db import build
@@ -141,22 +233,91 @@ def crawl_demo():
 
 # ---- Sprint 7: connections & workspaces ----
 class ConnectionIn(BaseModel):
+    # Unknown fields are a 422, not a shrug: a pasted "credentials" key must
+    # be refused out loud, never silently dropped (or worse, stored).
+    model_config = ConfigDict(extra="forbid")
     name: str
-    type: str                      # postgres | sqlite
+    type: str                      # postgres | sqlite | bigquery
     dsn: str | None = None         # postgres
     path: str | None = None        # sqlite
     include_samples: bool = False
     schemas: list[str] | None = None   # postgres schema allowlist; default non-system
+    # BigQuery (Sprint 9). No credential fields exist, deliberately: auth is
+    # ADC on the server, and a dsn/path sent with type=bigquery is refused.
+    billing_project: str | None = None   # jobs run and bill here
+    data_project: str | None = None      # tables live here (default: billing)
+    datasets: list[str] | None = None    # explicit allowlist; never a whole project
+    location: str | None = None          # default US
+    per_query_cap_bytes: int | None = None    # default 1_000_000_000
+    crawl_budget_bytes: int | None = None     # default 10_000_000_000
+    approved_crawl_budget_bytes: int | None = None  # required to crawl; see preview
+
+class ConnectionPreviewIn(ConnectionIn):
+    name: str = ""                 # pricing a crawl needs no workspace name yet
+    type: str = "bigquery"
+
+def _bigquery_spec(body):
+    return {"type": "bigquery", "billing_project": body.billing_project,
+            "data_project": body.data_project, "datasets": body.datasets or body.schemas,
+            "location": body.location, "per_query_cap_bytes": body.per_query_cap_bytes,
+            "crawl_budget_bytes": body.crawl_budget_bytes,
+            "dsn": body.dsn, "path": body.path}   # present so normalize_spec refuses them
+
+@app.post("/v1/connections/preview")
+def preview_connection(body: ConnectionPreviewIn):
+    """Price a BigQuery crawl before anyone approves it: free API metadata +
+    a dry run of every profile query. Creates no workspace, bills nothing.
+    The number to approve is total_reserved_bytes (unknown estimates reserve
+    the full per-query cap, so the approval is a ceiling, not a hope)."""
+    if trial.enabled():
+        raise trial.TrialForbidden(
+            "trial mode: BigQuery is not available — the hosted trial is the "
+            "trial database only, and Sprint 9 does not extend it")
+    if body.type != "bigquery":
+        raise HTTPException(422, "connection preview is BigQuery-only: Postgres/SQLite "
+                                 "crawls are capped by timeouts and row caps, not priced "
+                                 "by the byte")
+    from packages.connectors import bigquery as bq
+    try:
+        return bq.preview_connection(_bigquery_spec(body))
+    except ValueError:
+        raise                      # 422 with the reason, via the global handler
+    except Exception as e:
+        raise HTTPException(400, f"connection failed: {type(e).__name__}: {e}")
 
 @app.post("/v1/connections")
 def create_connection(body: ConnectionIn):
-    from packages.connectors.workspaces import create_workspace
-    spec = {"type": body.type, "dsn": body.dsn, "path": body.path}
-    spec = {k: v for k, v in spec.items() if v is not None}
+    from packages.connectors.workspaces import create_workspace, list_workspaces
+    notes, approved = [], None
+    if trial.enabled():
+        # Only the alias gets in (403 otherwise); the env DSN crawls in memory,
+        # the alias is what connection.json stores. See apps/api/trial.py.
+        spec, stored, notes = trial.plan_connection(body, list_workspaces())
+        include_samples, schemas = False, trial.TRIAL_SCHEMAS
+    elif body.type == "bigquery":
+        spec, approved = _bigquery_spec(body), body.approved_crawl_budget_bytes
+        stored, include_samples, schemas = None, body.include_samples, body.datasets or body.schemas
+    else:
+        spec = {"type": body.type, "dsn": body.dsn, "path": body.path}
+        spec = {k: v for k, v in spec.items() if v is not None}
+        stored, include_samples, schemas = None, body.include_samples, body.schemas
+    from packages.connectors.bigquery import CrawlBudgetError
     try:
-        ws = create_workspace(body.name, spec, body.include_samples, schemas=body.schemas)
+        ws = create_workspace(body.name, spec, include_samples, schemas=schemas, stored_spec=stored,
+                              approved_crawl_budget_bytes=approved)
+    except CrawlBudgetError as e:
+        # Not a failure: a priced refusal. The preview inside is the server's
+        # fresh price, so the UI can show exactly what approval would mean.
+        return JSONResponse({"error": e.kind, "detail": e.detail, "crawl_preview": e.preview},
+                            status_code=422)
+    except ValueError:
+        raise
     except Exception as e:
-        raise HTTPException(400, f"connection failed: {type(e).__name__}: {e}")
+        # Driver errors echo connection parameters; in trial mode the user
+        # pasted an alias and never learns what it resolved to.
+        detail = trial.scrub(str(e)) if trial.enabled() else str(e)
+        raise HTTPException(400, f"connection failed: {type(e).__name__}: {detail}")
+    ws = {**ws, "crawl_notes": notes + list(ws.get("crawl_notes") or [])}
     safe = {**ws, "connection": {**ws["connection"], "dsn": "***" if ws["connection"].get("dsn") else None}}
     return safe
 
@@ -165,15 +326,36 @@ def get_workspaces():
     from packages.connectors.workspaces import list_workspaces
     out = []
     for ws in list_workspaces():
+        if trial.enabled() and not trial.is_alias_spec(ws.get("connection")):
+            continue  # a pre-trial / restored foreign workspace is not trial reach
         c = dict(ws["connection"]); c["dsn"] = "***" if c.get("dsn") else None
         out.append({**ws, "connection": c})
     return out
 
 def _ws(wid):
-    from packages.connectors.workspaces import get_workspace, WS_ROOT
-    try: meta = get_workspace(wid)
+    from packages.connectors import workspaces as ws_mod
+    # wid comes off the URL: never let it walk out of the workspaces root
+    if wid != pathlib.Path(wid).name or wid in ("", ".", ".."):
+        raise HTTPException(404, f"workspace {wid} not found")
+    try: meta = ws_mod.get_workspace(wid)
     except KeyError: raise HTTPException(404, f"workspace {wid} not found")
-    return meta, WS_ROOT / wid
+    if trial.enabled():
+        trial.resolve(meta["connection"])  # 403 for anything but the alias
+    return meta, ws_mod.WS_ROOT / wid
+
+class CapsRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    per_query_cap_bytes: int | None = None
+    crawl_budget_bytes: int | None = None
+    editor: str = "unknown"
+
+@app.patch("/v1/workspaces/{wid}/caps")
+def ws_caps(wid: str, body: CapsRequest):
+    """The deliberate budget move an over-cap refusal points at. BigQuery
+    only; trial mode never reaches it (_ws 403s non-alias workspaces)."""
+    from packages.connectors.workspaces import update_caps
+    meta, ws = _ws(wid)
+    return update_caps(wid, body.per_query_cap_bytes, body.crawl_budget_bytes, editor=body.editor)
 
 @app.get("/v1/workspaces/{wid}/review-queue")
 def ws_review_queue(wid: str):
@@ -204,8 +386,11 @@ def ws_ask(wid: str, body: AskRequest):
     pack = load_pack(ws / "pack")
     if len(body.question) > 500:
         raise HTTPException(413, "question too long (max 500 chars)")
-    return governed_ask(body.question, pack=pack, conn_spec=meta["connection"],
-                        audit_path=ws / "audit_log.jsonl")
+    result = governed_ask(body.question, pack=pack, conn_spec=trial.resolve(meta["connection"]),
+                          audit_path=ws / "audit_log.jsonl")
+    if trial.enabled() and result.get("answer"):
+        result = {**result, "answer": trial.scrub(result["answer"])}  # execution errors echo driver text
+    return result
 
 
 # ---- Sprint 8: workspace object detail / edit / preview ----
@@ -232,7 +417,9 @@ def ws_preview_metric(wid: str, name: str, body: PreviewRequest):
     read-only with a timeout. This certifies nothing and makes nothing askable —
     it exists so nobody has to certify blind."""
     from packages.semantic.certify import get_draft_object
-    from packages.query.generic_compile import compile_metric
+    from packages.query.generic_compile import compile_metric, cost_warnings
+    from packages.query.ask import bigquery_executor
+    from packages.connectors.bigquery import BigQueryCostRefusal, summarize_costs
     meta, ws = _ws(wid)
     draft = get_draft_object(ws / "draft-pack", "metric", name)
     pack = load_pack(ws / "pack")
@@ -248,12 +435,34 @@ def ws_preview_metric(wid: str, name: str, body: PreviewRequest):
             joins_doc = _yaml.safe_load((ws / "draft-pack" / "joins" / "joins.yml").read_text()) or {}
             known = {j["name"] for j in pack["joins"]}
             pack["joins"] = pack["joins"] + [j for j in joins_doc.get("joins", []) if j["name"] not in known]
-    dialect = "postgres" if meta["connection"].get("type") == "postgres" else "sqlite"
+    conn = trial.resolve(meta["connection"])   # trial: 403 for anything but the alias
+    dialect = conn.get("type") if conn.get("type") in ("postgres", "bigquery") else "sqlite"
     sql = compile_metric(name, draft, pack, dimension=body.dimension, dialect=dialect)
+    warnings = cost_warnings(draft)            # a preview reads all time: say what that scans
     try:
-        cols, fetched, truncated = execute_readonly(sql, meta["connection"], timeout_s=10, row_cap=200)
+        executor = bigquery_executor(conn) if dialect == "bigquery" else None
     except Exception as e:
-        raise HTTPException(422, f"preview execution failed ({type(e).__name__}: {e}); SQL was: {sql}")
+        raise HTTPException(400, f"BigQuery is not reachable from this server "
+                                 f"({type(e).__name__}: {e}). Check Application Default "
+                                 f"Credentials; nothing was queried or billed.")
+    def _cost():
+        return (summarize_costs(executor.history, executor.per_query_cap_bytes)
+                if executor and executor.history else None)
+    try:
+        cols, fetched, truncated = execute_readonly(sql, conn, timeout_s=30 if dialect == "bigquery" else 10,
+                                                    row_cap=200, executor=executor,
+                                                    purpose="draft preview")
+    except BigQueryCostRefusal as e:
+        return {"status": "cost_refusal", "sql": sql, "rows": [], "row_count": 0,
+                "truncated": False, "cost": _cost(), "refusal": e.refusal,
+                "warnings": warnings, "answer": e.reason,
+                "note": "refused before billing — the dry-run estimate is in cost/refusal"}
+    except (trial.TrialForbidden, trial.TrialNotConfigured):
+        raise
+    except Exception as e:
+        detail = trial.scrub(str(e)) if trial.enabled() else str(e)
+        raise HTTPException(422, f"preview execution failed ({type(e).__name__}: {detail}); SQL was: {sql}")
     rows = [{k: jsonable(v) for k, v in zip(cols, r)} for r in fetched[:200]]
-    return {"sql": sql, "rows": rows, "row_count": len(rows), "truncated": truncated,
+    return {"status": "ok", "sql": sql, "rows": rows, "row_count": len(rows), "truncated": truncated,
+            "cost": _cost(), "warnings": warnings,
             "note": "draft preview, read-only — not certified, not askable until you certify it"}

@@ -5,7 +5,7 @@ then answers natural-language questions *only* from certified definitions — wi
 definitions (name + version), and lineage shown on every answer. If a metric isn't
 certified, Verity refuses. It never guesses.
 
-Built as an original product (Sprints 0–8 complete): it implements the governed
+Built as an original product (Sprints 0–8 complete; Sprint 9 BigQuery built and fake-client verified, live gates pending): it implements the governed
 semantic-layer pattern — auto-drafted ontologies/metrics with human-in-the-loop
 certification — with its own architecture, codebase, and evaluation harness.
 Full spec: `docs/mvp-spec-architecture.md`.
@@ -31,7 +31,7 @@ uvicorn apps.api.main:app --port 8000     # then cd apps/web && npm install && n
 ```
 
 ## How it works
-1. **Crawl & profile** a warehouse (Postgres, SQLite/DuckDB, BigQuery) into a schema graph — PII samples masked, samples off by default.
+1. **Crawl & profile** a warehouse (Postgres and SQLite live-verified; BigQuery cost-first and fake-client verified, live gates pending) into a schema graph — PII samples masked, samples off by default, BigQuery crawls priced and human-approved before a byte bills.
 2. **Draft** entities, joins, and metrics with confidence scores and evidence (deterministic drafting model; optional LLM enrichment of labels/synonyms only — never formulas).
 3. **Certify** in a review queue sorted lowest-confidence first. Certification is versioned; re-certifying archives the prior version; rejections are kept with reasons.
 4. **Ask** in plain English. The planner emits a QueryPlan referencing certified object IDs only (free-form LLM SQL is forbidden), a deterministic validator checks it, and the compiler executes read-only with timeout and row caps.
@@ -40,7 +40,18 @@ uvicorn apps.api.main:app --port 8000     # then cd apps/web && npm install && n
 `apps/` API (FastAPI) + web (Next.js) · `packages/semantic` pack model, validator, certification · `packages/query` governed Ask path · `packages/pipelines` crawl/profile/draft · `packages/connectors` connections/workspaces/BigQuery · `packages/demo` demo-only wiring · `packages/evals` golden set + pilot e2e · `semantic-demo/` demo warehouse + certified pack + draft pack · `docs/` spec, pilot runbook, known gaps.
 
 ## Status & honesty
-Sprints 0–8 are complete. Sprint 8 ("a stranger's warehouse, a human in a
+Sprints 0–8 are complete. Sprint 9 (BigQuery, cost-first) is integrated
+offline as of 2026-12-11 and **not live-verified**: a priced/capped executor
+(every query dry-run first, `maximum_bytes_billed` always set, over-cap
+refusals showing the estimate), a read-only dataset-allowlisted safety door,
+warehouse-safe crawl with a human-approved crawl price, dialect, workspace/
+Ask, and UI — all against a fake client (165 backend + 56 runner checks), no
+GCP project contacted. The pre-registered theLook benchmark
+(`docs/benchmarks/sprint-9-preregistration.md`) has not run, so live accuracy,
+actual bytes billed, and the FK-less draft-quality ratio are unknown, and the
+human trial is owed. Do not read the BigQuery code as a proven connector yet.
+
+Sprint 8 ("a stranger's warehouse, a human in a
 browser") removed the demo from inside the product: the query path is fully
 pack-driven (dimensions, synonyms, ambiguity, PII, formats, and time anchors
 all come from the certified pack and the actual data; CI greps `packages/query/`

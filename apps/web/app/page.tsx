@@ -2,7 +2,8 @@
 // Home: connect a warehouse (read-only warning first), see existing
 // workspaces, and the built-in demo. No curl, no YAML.
 import { useEffect, useState } from "react";
-import { API, AskBox, ConnectionTest, ErrorBox, S, api, post } from "../lib/ui";
+import { API, AskBox, ConnectionTest, CostPanel, ErrorBox, S, api, post } from "../lib/ui";
+import { BigQueryConnect } from "../lib/bigquery";
 
 export default function Home() {
   const [workspaces, setWorkspaces] = useState<any[] | null>(null);
@@ -10,7 +11,7 @@ export default function Home() {
   const [health, setHealth] = useState<any>(null);
 
   const [name, setName] = useState("");
-  const [type, setType] = useState<"postgres" | "sqlite">("postgres");
+  const [type, setType] = useState<"postgres" | "sqlite" | "bigquery">("postgres");
   const [dsn, setDsn] = useState("");
   const [path, setPath] = useState("");
   const [schemas, setSchemas] = useState("");
@@ -31,8 +32,16 @@ export default function Home() {
   }
   useEffect(() => { load(); }, []);
 
+  // BigQuery is offered only once /health has confirmed this is NOT the
+  // hosted trial. Trial mode 403s every BigQuery shape server-side, and
+  // an unreachable API has confirmed nothing — either way, no option
+  // that can only fail (or worse, imply the trial was extended).
+  const bigqueryOffered = !!health && !health.trial;
+
   async function connect(e: any) {
     e.preventDefault();
+    if (type === "bigquery") return; // BigQuery has its own priced flow; this form never sends it
+    if (!name.trim()) { setConnectErr(new Error("Give the workspace a name first.")); return; }
     setBusy(true); setConnectErr(null); setConnected(null);
     const body: any = { name: name.trim(), type, include_samples: includeSamples };
     if (type === "postgres") body.dsn = dsn.trim();
@@ -67,6 +76,21 @@ export default function Home() {
 
       <section style={S.card}>
         <h2 style={{ marginTop: 0 }}>Connect a warehouse</h2>
+        {type === "bigquery" && bigqueryOffered ? (
+        <div style={S.warn} role="note">
+          <strong>BigQuery bills per byte scanned — so Verity prices everything first.</strong>
+          <p style={{ margin: "6px 0 0" }}>
+            No credentials go in this form, ever: auth is Application Default Credentials on
+            the API server (your <code>gcloud auth application-default login</code>, or a
+            service account in server env). Give that identity only what it needs —
+            job-running on the billing project, data viewing on the specific datasets — and
+            consider a project-level daily quota as the backstop. The crawl is dry-run priced
+            table by table and runs only after you approve the exact ceiling; every query
+            after that is priced, capped, and shown with its cost. Sample values are never
+            fetched from BigQuery.
+          </p>
+        </div>
+        ) : (
         <div style={S.warn} role="note">
           <strong>Use a read-only database role.</strong>
           <p style={{ margin: "6px 0 0" }}>
@@ -77,21 +101,29 @@ export default function Home() {
             server-side and never returned by the API.
           </p>
         </div>
+        )}
 
+        <label style={S.label} htmlFor="ws-name">Workspace name</label>
+        <input id="ws-name" style={{ ...S.input, width: 340 }} value={name}
+          onChange={(e) => setName(e.target.value)} placeholder="e.g. Pagila pilot" />
+
+        <span style={S.label}>Warehouse type</span>
+        <div style={{ display: "flex", gap: 16 }}>
+          {(bigqueryOffered
+            ? (["postgres", "sqlite", "bigquery"] as const)
+            : (["postgres", "sqlite"] as const)).map((t) => (
+            <label key={t}>
+              <input type="radio" name="type" checked={type === t}
+                onChange={() => { setType(t); setConnectErr(null); }} />{" "}
+              {t === "postgres" ? "Postgres" : t === "sqlite" ? "SQLite file" : "BigQuery (cost-first)"}
+            </label>
+          ))}
+        </div>
+
+        {type === "bigquery" && bigqueryOffered ? (
+          <BigQueryConnect name={name} onConnected={(ws) => { setConnected(ws); setConnectErr(null); load(); }} />
+        ) : (
         <form onSubmit={connect}>
-          <label style={S.label} htmlFor="ws-name">Workspace name</label>
-          <input id="ws-name" required style={{ ...S.input, width: 340 }} value={name}
-            onChange={(e) => setName(e.target.value)} placeholder="e.g. Pagila pilot" />
-
-          <span style={S.label}>Warehouse type</span>
-          <div style={{ display: "flex", gap: 16 }}>
-            {(["postgres", "sqlite"] as const).map((t) => (
-              <label key={t}>
-                <input type="radio" name="type" checked={type === t} onChange={() => setType(t)} />{" "}
-                {t === "postgres" ? "Postgres" : "SQLite file"}
-              </label>
-            ))}
-          </div>
 
           {type === "postgres" ? (
             <>
@@ -122,6 +154,7 @@ export default function Home() {
             {busy ? "Crawling and drafting — this can take a minute…" : "Connect, crawl, and draft"}
           </button>
         </form>
+        )}
 
         <ErrorBox error={connectErr} title="Connection failed" />
 
@@ -141,6 +174,7 @@ export default function Home() {
                 <li>{connected.review_queue_count} drafts waiting in the review queue. None of them can answer a question yet.</li>
               )}
             </ul>
+            <CostPanel cost={connected.crawl_cost} title="What the crawl cost" />
             {connected.crawl_notes?.length > 0 && (
               <div>
                 <strong>Crawl notes</strong>
@@ -180,7 +214,9 @@ export default function Home() {
                   <td style={S.td}>
                     {w.connection_test?.can_write
                       ? <strong style={{ color: "#b91c1c" }}>can write — reconnect read-only</strong>
-                      : w.connection_test ? "read-only" : "untested"}
+                      : !w.connection_test ? "untested"
+                      : w.connection_test.can_write === false ? "read-only"
+                      : "write access not probed"}
                   </td>
                 </tr>
               ))}
@@ -189,6 +225,10 @@ export default function Home() {
         )}
       </section>
 
+      {/* Trial mode: the demo warehouse is disabled server-side (403), so
+          don't offer a card that can only fail. The connect form above is
+          deliberately the real one, unchanged. */}
+      {!health?.trial && (
       <section style={S.card}>
         <h2 style={{ marginTop: 0 }}>Demo — ask the built-in certified pack</h2>
         <p style={S.muted}>
@@ -199,6 +239,7 @@ export default function Home() {
         </p>
         <AskBox path="/v1/ask" placeholder="What was net revenue by region?" />
       </section>
+      )}
     </main>
   );
 }

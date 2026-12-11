@@ -15,6 +15,14 @@ compiler does not read suggested_filters at all, so ignoring one cannot change S
 Partition children are crawled but not drafted (the partitioned parent is the
 table a human means). Name-inferred joins understand singular table names and
 real PK column names, and stay low-confidence.
+
+Sprint 9 (BigQuery): no enforced PK/FK, so a profile candidate key
+(approx-distinct ≈ rows) is proposed as a CANDIDATE — named that in the YAML,
+lower confidence, evidence attached — never dressed as a constraint. The
+partition column is preferred as the time dimension, a metric on a partitioned
+table carries its cost warning from birth, nested/repeated fields draft
+nothing, and the time column's type travels with the metric so the compiler
+can prune partitions with typed literals.
 """
 import json, pathlib, re
 import yaml
@@ -26,7 +34,8 @@ STATUS_HINTS = ("status", "state", "type", "flag", "stage", "kind")
 SOFT_DELETE = ("deleted_at", "deleted_on", "is_deleted", "deleted", "archived_at", "is_archived")
 MONEY_HINTS = ("amount", "amt", "cost", "price", "sales", "revenue", "total", "balance", "fee")
 SKIP_SUM = ("year", "zip", "postal", "latitude", "longitude", "lat", "lng", "lon")
-NON_DIM_TYPES = ("bytea", "tsvector", "json", "array", "[]", "uuid", "blob")
+NON_DIM_TYPES = ("bytea", "tsvector", "json", "array", "[]", "uuid", "blob",
+                 "geography", "bytes", "interval", "struct", "record", "range")
 
 def _singular(table):
     if table.endswith("ies"): return table[:-3] + "y"
@@ -42,6 +51,21 @@ def _is_numeric(c): return any(k in _type(c) for k in ("int", "numeric", "decima
 def _is_time(c):
     return any(k in _type(c) for k in ("timestamp", "datetime", "date")) or \
         c["name"].endswith(("_at", "_date", "_on"))
+def _skipped(c):
+    """Nested/repeated (BigQuery structs/arrays): marked in the graph, drafted
+    as nothing — a struct is not a dimension until someone models it."""
+    return bool(c.get("nested") or c.get("repeated"))
+def _candidate_pk(t):
+    """Best profile candidate key: id-shaped first, never a PII column, column
+    order as the tiebreak. A unique timestamp is evidence of uniqueness, not
+    of identity, so it loses to anything named like a key."""
+    def rank(c):
+        n = c["name"]
+        return (0 if n == "id" else 1 if n.endswith("_id") else 2 if n.endswith(("_key", "_uuid", "_guid"))
+                else 4 if _is_time(c) else 3, bool(c.get("nullable")))
+    cands = [(rank(c), i, c) for i, c in enumerate(t["columns"])
+             if c.get("candidate_key") and not _prof(c).get("pii_suspected") and not _skipped(c)]
+    return min(cands)[2]["name"] if cands else None
 def _tables(state):
     return [t for t in state["graph"]["tables"] if not t.get("is_partition")]
 
@@ -55,7 +79,8 @@ def _entity_names(state):
     return names
 
 def _is_dimension(c):
-    if c["primary_key"] or c["foreign_key"] or _prof(c).get("pii_suspected"):
+    # candidate keys too: a 10-row table's id is low-cardinality, not a dimension
+    if c["primary_key"] or c.get("candidate_key") or c["foreign_key"] or _prof(c).get("pii_suspected") or _skipped(c):
         return False
     if _is_time(c) or any(k in _type(c) for k in NON_DIM_TYPES):
         return False
@@ -75,19 +100,30 @@ def draft_entities(state):
                             f"({', '.join(skipped[:4])}…) — the parent is the table a human means")
     for t in _tables(state):
         pk = next((c["name"] for c in t["columns"] if c["primary_key"]), None)
+        cand = None if pk else _candidate_pk(t)
         ref, name = _ref(t), names[_ref(t)]
         dims = [c["name"] for c in t["columns"] if _is_dimension(c)]
         pii = [f"{ref}.{c['name']}" for c in t["columns"] if _prof(c).get("pii_suspected")]
         kind = t.get("kind", "table")
-        conf = 0.9 if pk else (0.6 if kind != "table" else 0.65)
-        entities.append({"name": name, "label": _label(name),
+        conf = 0.9 if pk else 0.75 if cand and kind == "table" else (0.6 if kind != "table" else 0.65)
+        extra = {}
+        if cand:
+            ev = next((c.get("candidate_key_evidence") for c in t["columns"] if c["name"] == cand), None)
+            extra = {"primary_key_candidate": True,
+                     "candidate_keys": [f"{ref}.{k}" for k in t.get("candidate_keys") or [cand]],
+                     "candidate_key_evidence": ev}
+        if t.get("partitioning") or t.get("clustering_fields"):
+            extra.update(partitioning=t.get("partitioning"),
+                         clustering_fields=t.get("clustering_fields") or [])
+        entities.append({"name": name, "label": _label(name), **extra,
             "description": f"Drafted from {kind} {ref} ({t.get('row_count')} rows). Needs SME description.",
-            "table": ref, "primary_key": f"{ref}.{pk}" if pk else None, "kind": kind,
+            "table": ref, "primary_key": f"{ref}.{pk or cand}" if (pk or cand) else None, "kind": kind,
             "status": "draft", "version": 0, "confidence": conf,
             "dimensions": [{"name": d, "column": f"{ref}.{d}"} for d in dims],
             "pii_columns": pii,
             "evidence": [{"type": "schema", "ref": f"{kind} {ref}, pk={pk}, rows={t.get('row_count')}"
-                          + (" (approx)" if t.get("row_count_approx") else "")}],
+                          + (" (approx)" if t.get("row_count_approx") else "")}]
+                        + ([{"type": "profile", "ref": f"candidate key {cand}: {extra.get('candidate_key_evidence')}"}] if cand else []),
             "produced_by": state["producer"]})
     state["entities"] = entities
     state["log"].append(f"entities: {len(entities)} drafted")
@@ -119,7 +155,7 @@ def draft_joins(state):
     # their children — this is the path that proposes those joins, at 0.55.
     for t in _tables(state):
         for c in t["columns"]:
-            if c["foreign_key"] or not c["name"].endswith("_id") or (_ref(t), c["name"]) in seen:
+            if c["foreign_key"] or _skipped(c) or not c["name"].endswith("_id") or (_ref(t), c["name"]) in seen:
                 continue
             x = c["name"][:-3]
             target = next((u for u in _tables(state)
@@ -128,10 +164,12 @@ def draft_joins(state):
                 continue
             cols = {k["name"] for k in target["columns"]}
             pk = next((k["name"] for k in target["columns"] if k["primary_key"]), None)
-            target_col = pk or next((k for k in (c["name"], "id") if k in cols), None)
+            cand = None if pk else _candidate_pk(target)
+            target_col = pk or cand or next((k for k in (c["name"], "id") if k in cols), None)
             if target_col:
                 add(t, c["name"], _ref(target), target_col, 0.55,
-                    f"naming convention only: {_ref(t)}.{c['name']} — NO declared FK",
+                    f"naming convention only: {_ref(t)}.{c['name']} — NO declared FK"
+                    + (f"; target key {cand} is a profile candidate, not a constraint" if cand else ""),
                     fanout="possible")
     state["joins"] = joins
     state["log"].append(f"joins: {len(joins)} drafted ({sum(1 for j in joins if j['confidence']>=0.9)} FK-backed, "
@@ -140,7 +178,12 @@ def draft_joins(state):
 
 # ---- step 3: metrics (deterministic drafting model) ----
 def _time_column(t):
-    cands = [c for c in t["columns"] if _is_time(c)]
+    part = (t.get("partitioning") or {}).get("field")
+    if part:   # the partition column wins: filtering it is what prunes (and bills less)
+        col = next((c for c in t["columns"] if c["name"] == part), None)
+        if col is not None and _is_time(col) and not _skipped(col):
+            return part
+    cands = [c for c in t["columns"] if _is_time(c) and not _skipped(c)]
     if not cands: return None
     sing = _singular(t["name"])
     def score(c):
@@ -159,7 +202,7 @@ def _suggested_filters(t):
     out, ref = [], _ref(t)
     for c in t["columns"]:
         n, prof = c["name"], _prof(c)
-        if prof.get("pii_suspected"):
+        if prof.get("pii_suspected") or _skipped(c):
             continue
         observed = prof.get("observed_values")
         if n in SOFT_DELETE or "deleted" in n:
@@ -195,10 +238,24 @@ def draft_metrics(state):
         return sorted(set(out))
     for t in _tables(state):
         tname, ref, sing = t["name"], _ref(t), names[_ref(t)]
-        pk = next((c["name"] for c in t["columns"] if c["primary_key"]),
-                  t["columns"][0]["name"] if t["columns"] else "id")
+        pk = (next((c["name"] for c in t["columns"] if c["primary_key"]), None)
+              or _candidate_pk(t)
+              or next((c["name"] for c in t["columns"] if not _skipped(c)), "id"))
         time_col = _time_column(t)
-        common = {"time_dimension": f"{ref}.{time_col}" if time_col else None,
+        part = t.get("partitioning") or {}
+        cost = {}
+        if time_col:
+            cost["time_dimension_type"] = next(c.get("type") for c in t["columns"] if c["name"] == time_col)
+        if part.get("field"):
+            cost.update(partition_column=f"{ref}.{part['field']}",
+                        partition_require_filter=bool(part.get("require_partition_filter")),
+                        warnings=[f"cost warning: {ref} is partitioned on {part['field']}; "
+                                  f"a query with no filter on it scans every partition "
+                                  f"(priced and capped before it runs, but certify a time "
+                                  f"dimension people will actually filter)"
+                                  + ("; this table REQUIRES a partition filter"
+                                     if part.get("require_partition_filter") else "")])
+        common = {**cost, "time_dimension": f"{ref}.{time_col}" if time_col else None,
                   "grains": ["day", "week", "month", "quarter", "year"],
                   "dimensions_allowed": dims_for(t),
                   "suggested_filters": _suggested_filters(t),
@@ -211,6 +268,8 @@ def draft_metrics(state):
             **common})
         for c in t["columns"]:
             cname = c["name"]
+            if _skipped(c):
+                continue
             if _is_numeric(c) and not c["primary_key"] and not c["foreign_key"] \
                     and not cname.endswith("_id") and cname not in ("id", "sid", "fid") \
                     and not _prof(c).get("pii_suspected"):

@@ -1,3 +1,6 @@
 fastapi>=0.110
 uvicorn>=0.29
 pyyaml>=6.0
+# BigQuery is optional and lazy (requirements-bigquery.txt): the API, the
+# fake-client tests and the hosted trial all run without the google library,
+# and trial mode refuses BigQuery outright.

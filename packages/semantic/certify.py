@@ -57,7 +57,8 @@ def edit_draft(draft_pack, kind, name, updates, editor="unknown"):
     path, obj, idx = _find(draft_pack, kind, name)
     if obj is None: raise KeyError(f"{kind} {name} not found in draft pack")
     allowed = {"label", "description", "synonyms", "dimensions_allowed",
-               "ambiguous_phrases", "format", "time_dimension", "fanout_dimensions"}
+               "ambiguous_phrases", "format", "time_dimension", "time_dimension_type",
+               "fanout_dimensions"}
     if kind == "metric": allowed |= {"measure"}
     bad = set(updates) - allowed
     if bad: raise ValueError(f"fields not editable on a draft: {sorted(bad)} (formulas change via 'measure' only, names never)")
