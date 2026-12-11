@@ -15,7 +15,7 @@ const OP_LABEL: Record<string, string> = {
   gt: ">", gte: ">=", lt: "<", lte: "<=",
 };
 const NULL_OPS = ["is_null", "is_not_null"];
-const FORMATS = ["", "number", "currency", "percent"];
+const FORMATS = ["", "number", "money", "percent"]; // must match packages/query/ask.py _fmt
 
 type FilterState = { column: string; op: string; values: any[]; text: string };
 
@@ -506,6 +506,8 @@ export default function ObjectEditor({
             <label htmlFor="preview-dim" style={{ fontSize: 14 }}>Break down by</label>
             <select id="preview-dim" style={S.input} value={previewDim} onChange={(e) => setPreviewDim(e.target.value)}>
               <option value="">(no breakdown — one number)</option>
+              {timeDim && ["day", "week", "month", "quarter", "year"].map((g) => (
+                <option key={g} value={g}>{g} (time grain)</option>))}
               {currentDims.map((d) => <option key={d} value={d}>{d}</option>)}
             </select>
             <button style={S.button} disabled={unsaved || busy === "preview"} onClick={runPreview}>
